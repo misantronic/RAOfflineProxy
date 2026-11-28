@@ -120,7 +120,8 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.collect { state ->
                 val installedCount = state.emulators.installedCount
-                val noEmulatorInstalled = installedCount == 0 && !state.emulators.argosyInstalled
+                val noEmulatorInstalled = installedCount == 0 && !state.emulators.argosyInstalled &&
+                    !state.emulators.hostPullingAppInstalled
                 val onlyOneInstalled = installedCount == 1
                 val hasManualSetupManagedEmulator = Emulator.SHIZUKU_MANAGED.any { state.emulators.isInstalled(it) }
                 val proxyStartPending = state.proxyToggleInProgress || state.needsSafGrant

@@ -17,4 +17,11 @@ class EmulatorSupportStartGateTest {
         assertFalse(support.hasAnyEnabled)
         assertTrue(support.canStartProxy)
     }
+
+    @Test
+    fun hostPullingAppOnly_canStartWithoutEnabledEmulator() {
+        val support = EmulatorSupport(EmulatorSupport.NONE.states, hostPullingAppInstalled = true)
+        assertFalse(support.hasAnyEnabled)
+        assertTrue(support.canStartProxy)
+    }
 }

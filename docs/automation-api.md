@@ -134,6 +134,20 @@ contentResolver.registerContentObserver(uri, false, object : ContentObserver(han
 })
 ```
 
+## Emulators that ask for the host
+
+An emulator can use the proxy without RAOfflineProxy patching anything: when a game starts, it calls `status`, and while `running` is `true` it sends its RetroAchievements requests to `host` for that session. Dolphin and PokeDaisy work this way.
+
+Declare it in your manifest, so RAOfflineProxy never patches or reverts your config:
+
+```xml
+<meta-data
+    android:name="com.raofflineproxy.PULLS_AUTOMATION_API"
+    android:value="true" />
+```
+
+An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_PACKAGES`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Open a pull request or an issue to be added.
+
 ## Example: sleep manager
 
 Before sleep:
