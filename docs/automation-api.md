@@ -146,7 +146,7 @@ Declare it in your manifest, so RAOfflineProxy never patches or reverts your con
     android:value="true" />
 ```
 
-An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_PACKAGES`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Open a pull request or an issue to be added.
+An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_APPS`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Home then lists it as a read-only row, checked, since the proxy can't stop it from asking. Open a pull request or an issue to be added.
 
 ## Example: sleep manager
 

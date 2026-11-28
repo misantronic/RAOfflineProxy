@@ -79,6 +79,8 @@
     <string name="donation_error_message">Something went wrong. Please try again later.</string>
     <string name="donation_canceled_message">Donation canceled.</string>
     <string name="emulator_retroarch">RetroArch</string>
+    <string name="host_pulling_pokedaisy">PokeDaisy</string>
+    <string name="host_pulling_hint">Asks the proxy for its host itself</string>
     <string name="emulator_dolphin">Dolphin</string>
     <string name="emulator_ppsspp">PPSSPP</string>
     <string name="emulator_armsx2">ARMSX2</string>

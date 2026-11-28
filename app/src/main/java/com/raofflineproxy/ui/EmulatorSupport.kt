@@ -40,9 +40,10 @@ data class EmulatorState(
 data class EmulatorSupport(
     val states: List<EmulatorState>,
     val argosyInstalled: Boolean = false,
-    /** An app from [HOST_PULLING_PACKAGES] is installed: it asks the proxy for its host itself. */
-    val hostPullingAppInstalled: Boolean = false,
+    /** The installed [HOST_PULLING_APPS]: they ask the proxy for its host themselves (read-only rows on Home). */
+    val hostPullingApps: List<HostPullingApp> = emptyList(),
 ) {
+    val hostPullingAppInstalled: Boolean = hostPullingApps.isNotEmpty()
     val installed: List<Emulator> = states.filter { it.installed }.map { it.emulator }
     val enabled: List<Emulator> = states.filter { it.enabled }.map { it.emulator }
     val installedCount: Int = installed.size
@@ -83,7 +84,7 @@ internal fun loadEmulatorSupport(context: Context): EmulatorSupport {
 
     return EmulatorSupport(
         argosyInstalled = isArgosyInstalled(context),
-        hostPullingAppInstalled = isHostPullingAppInstalled(context),
+        hostPullingApps = installedHostPullingApps(context),
         states = Emulator.entries.map { emulator ->
             val installed = installedPackages.containsKey(emulator)
             EmulatorState(
