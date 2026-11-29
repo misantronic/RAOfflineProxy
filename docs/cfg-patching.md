@@ -42,6 +42,7 @@ PPSSPP supports two patching paths depending on the installed build. RAOfflinePr
 - These emulators don't expose a saved login. RAOfflineProxy offers to log in with your RetroAchievements username and password (only the resulting token is stored), or you can start without: the login is picked up automatically the first time you play online through the proxy
 - NetherSX2 binds the host once per app launch, so it restarts itself to apply the change (deferred until you quit the running game). Current NetherSX2 builds do not ship the receiver yet, so it is skipped until a release includes it
 - Emulators that ship under more than one package ID (current, legacy, and debug builds) use the same broadcast flow
+- **GBA DS** asks you to allow proxy apps once in its own settings (Settings > System). Allow it before you start the proxy: if you allow it while the proxy is already running, GBA DS ignores the override until the proxy is restarted
 - Hardcore mode is left to the emulator, see [Why Hardcore Mode is Disabled](#why-hardcore-mode-is-disabled)
 
 This requires an emulator build that actually ships the receiver. See [Platforms](/platforms.html) for the minimum version per emulator.
