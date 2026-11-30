@@ -77,7 +77,7 @@ features:
         </div>
         <div class="supported-platforms__item">
           <img src="/mupen64plus-ae.png" alt="Mupen64Plus logo">
-          <span>Mupen64Plus AE (fork)</span>
+          <span title="Mupen64Plus AE (fork)">Mupen64Plus AE (fork)</span>
         </div>
         <div class="supported-platforms__item">
           <img class="supported-platforms__logo--rounded" src="/joey64.png" alt="Joey64 logo">
