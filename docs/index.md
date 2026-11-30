@@ -84,6 +84,10 @@ features:
           <span>Joey64</span>
         </div>
         <div class="supported-platforms__item">
+          <img class="supported-platforms__logo--rounded" src="/gba-ds.png" alt="GBA DS logo">
+          <span>GBA DS</span>
+        </div>
+        <div class="supported-platforms__item">
           <img class="supported-platforms__logo--rounded" src="/argosy-launcher.png" alt="Argosy Launcher logo">
           <span>Argosy Launcher</span>
         </div>
