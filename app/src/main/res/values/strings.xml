@@ -451,4 +451,5 @@
     <string name="manual_patching_shizuku_service_no_response">Shizuku service returned no response. Retry once and check logcat if it keeps failing.</string>
     <string name="manual_patching_shizuku_service_error">Shizuku operation failed: %1$s</string>
     <string name="manual_patching_shizuku_service_disconnected">Shizuku disconnected before the operation finished.</string>
+    <string name="manual_patching_shizuku_service_timeout">Shizuku did not answer in time. Restart Shizuku and try again. If it still fails, send your logs.</string>
 </resources>

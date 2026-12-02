@@ -13,15 +13,19 @@ import com.raofflineproxy.PrefsConstants
 import com.raofflineproxy.R
 import com.raofflineproxy.proxyValue
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 
 private const val SHIZUKU_ACTION_PATCH = "patch"
 private const val SHIZUKU_SERVICE_TAG = "manual_emulator_patcher"
 private const val TAG = "RAProxy/ShizukuManual"
+private val SHIZUKU_SERVICE_TIMEOUT = 20.seconds
 
 internal suspend fun executeShizukuManualPatch(
     context: Context,
@@ -30,7 +34,9 @@ internal suspend fun executeShizukuManualPatch(
     restoreHardcore: Map<Emulator, Boolean> = emptyMap()
 ): ManualPatchExecutionResult {
     if (!canUseShizuku(context)) {
-        return ManualPatchExecutionResult(success = false, message = shizukuStatusLabel(context, resolveShizukuStatus(context)))
+        val status = resolveShizukuStatus(context)
+        Log.w(TAG, "action=$action aborted: Shizuku status=$status")
+        return ManualPatchExecutionResult(success = false, message = shizukuStatusLabel(context, status))
     }
 
     if (!support.hasAnyEnabled) {
@@ -68,83 +74,105 @@ internal suspend fun executeShizukuManualPatch(
         .tag(SHIZUKU_SERVICE_TAG)
         .version(1)
 
-    return suspendCancellableCoroutine { continuation ->
-        var completed = false
+    val serviceConnected = AtomicBoolean(false)
+    Log.i(TAG, "action=$action binding user service, ${describeShizukuServer()}")
 
-        fun finish(result: ManualPatchExecutionResult, connection: ServiceConnection? = null) {
-            if (completed) return
-            completed = true
-            if (connection != null) {
-                runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+    val result = withTimeoutOrNull(SHIZUKU_SERVICE_TIMEOUT) {
+        suspendCancellableCoroutine { continuation ->
+            var completed = false
+
+            fun finish(result: ManualPatchExecutionResult, connection: ServiceConnection? = null) {
+                if (completed) return
+                completed = true
+                if (connection != null) {
+                    runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+                }
+                continuation.resume(result)
             }
-            continuation.resume(result)
-        }
 
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                val patcher = IShizukuManualPatcher.Stub.asInterface(service)
-                Thread {
-                    val result = runCatching {
-                        val rawResponse = patcher.execute(requestJson)
-                        if (rawResponse.isNullOrBlank()) {
-                            Log.e(TAG, "Shizuku service returned an empty response for action=$action")
-                            return@runCatching ManualPatchExecutionResult(
+            val connection = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                    serviceConnected.set(true)
+                    Log.i(TAG, "action=$action user service connected")
+                    val patcher = IShizukuManualPatcher.Stub.asInterface(service)
+                    Thread {
+                        val result = runCatching {
+                            val rawResponse = patcher.execute(requestJson)
+                            if (rawResponse.isNullOrBlank()) {
+                                Log.e(TAG, "Shizuku service returned an empty response for action=$action")
+                                return@runCatching ManualPatchExecutionResult(
+                                    success = false,
+                                    message = context.getString(R.string.manual_patching_shizuku_service_no_response)
+                                )
+                            }
+
+                            val response = JSONObject(rawResponse)
+                            val detectedHardcore = response.optJSONObject("hardcoreWasEnabled")
+                            ManualPatchExecutionResult(
+                                success = response.optBoolean("success", false),
+                                needsPpssppSafGrant = response.optBoolean("needsPpssppSafGrant", false),
+                                message = response.optString("message").takeIf { it.isNotBlank() }
+                                    ?: context.getString(R.string.manual_patching_shizuku_service_no_response),
+                                hardcoreWasEnabled = Emulator.SHIZUKU_MANAGED
+                                    .filter { support.isEnabled(it) }
+                                    .associateWith { emulator ->
+                                        detectedHardcore?.optBoolean(requireConfigOverride(emulator).shizukuKey, false) == true
+                                    }
+                            )
+                        }.getOrElse {
+                            Log.e(TAG, "Shizuku client call failed for action=$action", it)
+                            ManualPatchExecutionResult(
                                 success = false,
-                                message = context.getString(R.string.manual_patching_shizuku_service_no_response)
+                                message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
                             )
                         }
 
-                        val response = JSONObject(rawResponse)
-                        val detectedHardcore = response.optJSONObject("hardcoreWasEnabled")
-                        ManualPatchExecutionResult(
-                            success = response.optBoolean("success", false),
-                            needsPpssppSafGrant = response.optBoolean("needsPpssppSafGrant", false),
-                            message = response.optString("message").takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.manual_patching_shizuku_service_no_response),
-                            hardcoreWasEnabled = Emulator.SHIZUKU_MANAGED
-                                .filter { support.isEnabled(it) }
-                                .associateWith { emulator ->
-                                    detectedHardcore?.optBoolean(requireConfigOverride(emulator).shizukuKey, false) == true
-                                }
-                        )
-                    }.getOrElse {
-                        Log.e(TAG, "Shizuku client call failed for action=$action", it)
+                        Log.i(TAG, "action=$action user service replied success=${result.success} message=${result.message}")
+                        finish(result, this)
+                    }.start()
+                }
+
+                override fun onServiceDisconnected(name: ComponentName?) {
+                    Log.w(TAG, "action=$action user service disconnected")
+                    finish(
                         ManualPatchExecutionResult(
                             success = false,
-                            message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
+                            message = context.getString(R.string.manual_patching_shizuku_service_disconnected)
                         )
-                    }
-
-                    finish(result, this)
-                }.start()
+                    )
+                }
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) {
+            continuation.invokeOnCancellation {
+                runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+            }
+
+            runCatching {
+                Shizuku.bindUserService(userServiceArgs, connection)
+            }.onFailure {
+                Log.e(TAG, "action=$action binding user service failed", it)
                 finish(
                     ManualPatchExecutionResult(
                         success = false,
-                        message = context.getString(R.string.manual_patching_shizuku_service_disconnected)
+                        message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
                     )
                 )
             }
         }
+    }
 
-        continuation.invokeOnCancellation {
-            runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
-        }
-
-        runCatching {
-            Shizuku.bindUserService(userServiceArgs, connection)
-        }.onFailure {
-            finish(
-                ManualPatchExecutionResult(
-                    success = false,
-                    message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
-                )
-            )
-        }
+    return result ?: run {
+        Log.e(TAG, "action=$action timed out after $SHIZUKU_SERVICE_TIMEOUT, serviceConnected=${serviceConnected.get()}")
+        ManualPatchExecutionResult(
+            success = false,
+            message = context.getString(R.string.manual_patching_shizuku_service_timeout)
+        )
     }
 }
+
+private fun describeShizukuServer(): String =
+    runCatching { "Shizuku version=${Shizuku.getVersion()} uid=${Shizuku.getUid()}" }
+        .getOrElse { "Shizuku server info unavailable: ${it.message}" }
 
 internal fun saveShizukuHardcoreWasEnabled(context: Context, flags: Map<Emulator, Boolean>) {
     context.getSharedPreferences(PrefsConstants.PREFS_NAME, Context.MODE_PRIVATE).edit {
