@@ -489,6 +489,7 @@ class ProxyService : Service() {
             runningInProcess = false
             _runtime.value = ServiceRuntime()
         }
+        _playing.value = null
         CacheQueueAlarm.cancel(this)
         CacheQueueWakeLock.release()
         FolderWatchWakeLock.release()
@@ -593,13 +594,16 @@ class ProxyService : Service() {
         val gameId = activity.gameId
         lastGameActivityAt = System.currentTimeMillis()
         lastProxyActivityAt = lastGameActivityAt
+        lastActivityForOthers = lastGameActivityAt
         if (gameId != recentGameId) {
             recentGameId = gameId
             recentGameTitle = null
+            gameId.toIntOrNull()?.let { _playing.value = PlayingGame(it, null, lastGameActivityAt) }
             serviceScope.launch {
                 val title = loadCachedGameTitle(gameId)
                 if (recentGameId == gameId) {
                     recentGameTitle = title
+                    _playing.value?.takeIf { it.gameId.toString() == gameId }?.let { _playing.value = it.copy(title = title) }
                     if (!isServerReachable()) {
                         updateNotification()
                     }
@@ -623,6 +627,7 @@ class ProxyService : Service() {
         if (System.currentTimeMillis() - lastActivityAt > OFFLINE_PING_IDLE_TIMEOUT_MS) {
             recentGameId = null
             recentGameTitle = null
+            _playing.value = null
             lastGameActivityAt = 0L
             lastOfflinePingAt = 0L
             return getString(R.string.notification_offline_idle_text)
@@ -735,6 +740,16 @@ class ProxyService : Service() {
 
         /** What the running service knows that other components can't work out for themselves. */
         val runtime: StateFlow<ServiceRuntime> = _runtime.asStateFlow()
+
+        private val _playing = MutableStateFlow<PlayingGame?>(null)
+
+        /** The game an emulator last told the proxy about, for the `awards` call. */
+        internal val playing: StateFlow<PlayingGame?> = _playing.asStateFlow()
+
+        /** When an emulator last talked to the proxy about a game, pings included. */
+        @Volatile
+        var lastActivityForOthers = 0L
+            private set
 
         fun isRunningInProcess(): Boolean = runningInProcess
 

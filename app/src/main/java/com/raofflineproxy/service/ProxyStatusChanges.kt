@@ -50,6 +50,23 @@ internal fun observeProxyStatusChanges(context: Context, scope: CoroutineScope) 
     }
 }
 
+/** Tells observers of [ProxyConfigProvider.awardsUri] when the game being played or the pending
+ *  achievements change, for apps holding the read permission. */
+internal fun observeAwardsChanges(context: Context, scope: CoroutineScope) {
+    val app = context.applicationContext
+    val db = AppDatabase.getInstance(app)
+    scope.launch {
+        combine(
+            ProxyService.playing,
+            db.pendingAwardDao().observeByStatus()
+        ) { game, pending -> game to pending.map { it.id } }
+            .distinctUntilChanged()
+            .drop(1)
+            .catch { error -> Log.w(TAG, "Award change notifications stopped", error) }
+            .collect { ProxyConfigProvider.notifyAwardsChanged(app) }
+    }
+}
+
 private fun queueInputs(db: AppDatabase): Flow<QueueInputs> = combine(
     ProxyService.runtime,
     CacheQueue.observeCount(db),

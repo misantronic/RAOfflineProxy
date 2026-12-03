@@ -23,6 +23,12 @@
         android:description="@string/permission_control_proxy_description"
         android:protectionLevel="dangerous" />
 
+    <permission
+        android:name="${applicationId}.permission.READ_AWARDS"
+        android:label="@string/permission_read_awards_label"
+        android:description="@string/permission_read_awards_description"
+        android:protectionLevel="dangerous" />
+
     <queries>
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch" />

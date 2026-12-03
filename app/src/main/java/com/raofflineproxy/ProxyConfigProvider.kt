@@ -10,8 +10,11 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import androidx.core.net.toUri
+import com.raofflineproxy.data.AppDatabase
 import com.raofflineproxy.service.ProxyControl
 import com.raofflineproxy.service.ProxyService
+import com.raofflineproxy.service.awardsJson
+import kotlinx.coroutines.runBlocking
 
 class ProxyConfigProvider : ContentProvider() {
 
@@ -24,15 +27,23 @@ class ProxyConfigProvider : ContentProvider() {
         const val METHOD_START = "start"
         const val METHOD_STOP = "stop"
         const val METHOD_STATUS = "status"
+        const val METHOD_AWARDS = "awards"
         const val EXTRA_RESULT = "result"
         const val EXTRA_STATUS = "status"
+        const val EXTRA_AWARDS = "awards"
 
         fun controlPermission(context: Context): String = "${context.packageName}.permission.CONTROL_PROXY"
+        fun readAwardsPermission(context: Context): String = "${context.packageName}.permission.READ_AWARDS"
 
         fun contentUri(context: Context): Uri = "content://${context.packageName}.config".toUri()
+        fun awardsUri(context: Context): Uri = "content://${context.packageName}.config/awards".toUri()
 
         fun notifyStatusChanged(context: Context) {
             context.contentResolver.notifyChange(contentUri(context), null, 0)
+        }
+
+        fun notifyAwardsChanged(context: Context) {
+            context.contentResolver.notifyChange(awardsUri(context), null, 0)
         }
     }
 
@@ -61,8 +72,15 @@ class ProxyConfigProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
+        if (method == METHOD_AWARDS) {
+            enforcePermission(ctx, readAwardsPermission(ctx), "Reading achievements")
+            val pending = runBlocking { AppDatabase.getInstance(ctx).pendingAwardDao().getAllByStatus() }
+            return Bundle().apply {
+                putString(EXTRA_AWARDS, awardsJson(ProxyService.playing.value, ProxyService.lastActivityForOthers, pending))
+            }
+        }
         if (method != METHOD_STATUS && method != METHOD_START && method != METHOD_STOP) return null
-        if (method != METHOD_STATUS) enforceControlPermission(ctx)
+        if (method != METHOD_STATUS) enforcePermission(ctx, controlPermission(ctx), "Controlling the proxy")
 
         // Services are started and stopped as this app, not as the calling one.
         val identity = Binder.clearCallingIdentity()
@@ -81,10 +99,9 @@ class ProxyConfigProvider : ContentProvider() {
         }
     }
 
-    private fun enforceControlPermission(context: Context) {
-        val permission = controlPermission(context)
+    private fun enforcePermission(context: Context, permission: String, what: String) {
         if (context.checkCallingOrSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-            throw SecurityException("Controlling the proxy requires $permission")
+            throw SecurityException("$what requires $permission")
         }
     }
 
