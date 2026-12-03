@@ -45,6 +45,11 @@ data class EmulatorSupport(val states: List<EmulatorState>, val argosyInstalled:
     val canStartProxy: Boolean = hasAnyEnabled || argosyInstalled
     val hasAnyShizukuManagedEnabled: Boolean = enabled.any { it in Emulator.SHIZUKU_MANAGED }
 
+    // RetroArch has the core override fallback, the other config-file emulators don't.
+    val hasAnyEnabledWithoutPatchFallback: Boolean by lazy {
+        enabled.any { it != Emulator.RetroArch && it in Emulator.SHIZUKU_MANAGED }
+    }
+
     fun isInstalled(emulator: Emulator): Boolean = emulator in installed
 
     fun isEnabled(emulator: Emulator): Boolean = emulator in enabled

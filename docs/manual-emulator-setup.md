@@ -16,6 +16,8 @@ Use manual setup if:
 - Your device has [stricter scoped-storage](/caveats) behavior
 - You are on Android 14 or newer and want the safer fallback path for patching and reverting
 
+RetroArch usually works without manual setup on these versions, because RAOfflineProxy can fall back to [core override files](/cfg-patching).
+
 **If automatic patching works, you do not need this page.**
 
 ## What changes in manual mode
