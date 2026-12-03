@@ -120,7 +120,7 @@ private const val QUEUE_BATCH_DUE_CHECK_MS = 30_000L
 
 enum class AuthState { Unknown, Valid, Invalid }
 
-enum class SafGrantTarget { RetroArch, SmartCacheRetroArch, Dolphin, Ppsspp, SmartCacheRom, AllFilesAccess }
+enum class SafGrantTarget { RetroArch, RetroArchAllFiles, SmartCacheRetroArch, Dolphin, Ppsspp, SmartCacheRom, AllFilesAccess }
 
 sealed interface MainUiEvent {
     data object PromptSmartCacheAfterProxyStart : MainUiEvent
@@ -237,6 +237,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingSmartCacheGrantTargets = emptyList<SafGrantTarget>()
     private var pendingPpssppShizukuRootModePrompt = false
     private var smartCacheAllFilesRejectedThisRun = false
+    private var retroArchAllFilesDeclined = false
     private var pendingCredentialAction: PendingCredentialAction? = null
     private var credentialsPromptActive = false
     private var lastTokenValidationAttemptAt: Long = 0L
@@ -482,7 +483,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val retroArchResult = if (retroArchPatchedThisRun || retroArchPatched) {
                 val restoreHardcore = prefs.hardcoreWasEnabled(Emulator.RetroArch)
                 withContext(Dispatchers.IO) {
-                    revertRetroArchCfg(app, retroArchTreeUri, restoreHardcore)
+                    revertRetroArch(app, retroArchTreeUri, restoreHardcore)
                 }
             } else {
                 ConfigPatchResult(success = true, message = "RetroArch not patched this run.")
@@ -767,7 +768,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     smartCacheAllFilesRejectedThisRun = true
                 }
                 when (target) {
-                    SafGrantTarget.RetroArch -> SnackbarManager.showMessage(str(R.string.smart_cache_requires_retroarch_access), SnackbarDuration.Indefinite)
+                    SafGrantTarget.RetroArch,
+                    SafGrantTarget.RetroArchAllFiles -> SnackbarManager.showMessage(str(R.string.smart_cache_requires_retroarch_access), SnackbarDuration.Indefinite)
                     SafGrantTarget.SmartCacheRetroArch -> {
                         PrefsConstants.clearRetroArchSmartCacheSafUri(app)
                         SnackbarManager.showMessage(str(R.string.smart_cache_requires_retroarch_access), SnackbarDuration.Indefinite)
@@ -815,6 +817,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        if (target == SafGrantTarget.RetroArchAllFiles) {
+            retroArchAllFilesDeclined = true
+            _state.value = _state.value.copy(
+                pendingSafGrantTargets = emptyList(),
+                needsSafGrant = false,
+                safGrantTarget = null
+            )
+            startProxyInternal(loadSafUri())
+            return
+        }
+
         pendingProxyStart = false
         pendingPpssppShizukuRootModePrompt = false
         _state.value = _state.value.copy(
@@ -825,6 +838,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         when (target) {
+            SafGrantTarget.RetroArchAllFiles -> Unit
             SafGrantTarget.RetroArch -> {
                 PrefsConstants.clearSafUri(app)
                 SnackbarManager.showMessage(str(R.string.proxy_start_aborted_retroarch_saf_rejected), SnackbarDuration.Indefinite)
@@ -1007,6 +1021,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun startProxy(treeUri: Uri? = null) {
         pendingProxyStart = true
+        retroArchAllFilesDeclined = false
         startProxyInternal(treeUri)
     }
 
@@ -1120,12 +1135,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val ppssppTreeUri = loadPpssppSafUri()
 
                 val result = if (emulatorSupport.isEnabled(Emulator.RetroArch)) {
-                    withContext(Dispatchers.IO) { patchRetroArchCfg(app, retroArchTreeUri) }
+                    withContext(Dispatchers.IO) {
+                        patchRetroArch(app, retroArchTreeUri, askForAllFiles = !retroArchAllFilesDeclined)
+                    }
                 } else {
                     ConfigPatchResult(success = true, message = "RetroArch disabled.")
                 }
                 if (emulatorSupport.isEnabled(Emulator.RetroArch)) {
+                    if (result.needsAllFilesAccess) {
+                        _state.value = _state.value.copy(
+                            needsSafGrant = true,
+                            safGrantTarget = SafGrantTarget.RetroArchAllFiles,
+                            pendingSafGrantTargets = listOf(SafGrantTarget.RetroArchAllFiles)
+                        )
+                        return@launch
+                    }
                     if (result.needsSafGrant) {
+                        if (result.overrideDirMissing) {
+                            SnackbarManager.showMessage(str(R.string.retroarch_config_dir_missing), SnackbarDuration.Indefinite)
+                        }
                         PrefsConstants.clearSafUri(app)
                         _state.value = _state.value.copy(
                             needsSafGrant = true,
@@ -1327,7 +1355,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val retroArchPatchedThisRun = prefs.isPatchedThisRun(Emulator.RetroArch)
                 val result = if (retroArchPatchedThisRun) {
                     val restoreHardcore = prefs.hardcoreWasEnabled(Emulator.RetroArch)
-                    withContext(Dispatchers.IO) { revertRetroArchCfg(app, retroArchTreeUri, restoreHardcore) }
+                    withContext(Dispatchers.IO) { revertRetroArch(app, retroArchTreeUri, restoreHardcore) }
                 } else {
                     ConfigPatchResult(success = true, message = "RetroArch not patched this run.")
                 }
