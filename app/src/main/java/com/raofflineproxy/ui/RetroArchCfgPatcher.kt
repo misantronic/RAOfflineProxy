@@ -258,7 +258,7 @@ internal fun ensureBackupFileExists(target: File, originalContent: String) {
     backup.writeText(originalContent)
 }
 
-private fun writeFileAtomically(target: File, content: String) {
+internal fun writeFileAtomically(target: File, content: String) {
     val atomicFile = AtomicFile(target)
     val bytes = content.toByteArray()
     val output = atomicFile.startWrite()
@@ -335,6 +335,8 @@ internal fun isPatchedContent(content: String, proxyAddress: String): Boolean {
 fun checkRetroArchIsPatched(context: Context, treeUri: Uri?): Boolean {
     val proxyAddress = proxyValue(context)
     Log.d(TAG, "checkRetroArchIsPatched: treeUri=$treeUri proxy=$proxyAddress")
+
+    if (checkRetroArchOverridesPatched(context)) return true
 
     if (treeUri != null) {
         val tree = DocumentFile.fromTreeUri(context, treeUri)

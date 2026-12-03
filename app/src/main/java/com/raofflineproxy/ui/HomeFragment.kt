@@ -124,7 +124,7 @@ class HomeFragment : Fragment() {
                 val onlyOneInstalled = installedCount == 1
                 val hasManualSetupManagedEmulator = Emulator.SHIZUKU_MANAGED.any { state.emulators.isInstalled(it) }
                 val proxyStartPending = state.proxyToggleInProgress || state.needsSafGrant
-                val shouldRecommendManualSetup = hasManualSetupManagedEmulator &&
+                val shouldRecommendManualSetup = state.emulators.hasAnyEnabledWithoutPatchFallback &&
                     !state.manualEmulatorPatchingEnabled &&
                     shouldRecommendManualSetupForDevice()
                 val manualSetupNeedsShizuku = state.manualEmulatorPatchingEnabled &&

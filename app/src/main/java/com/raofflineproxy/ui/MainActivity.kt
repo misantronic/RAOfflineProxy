@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
     private val allFilesAccessLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (viewModel.hasAllFilesAccess()) {
             attemptedGenericAllFilesAccess = false
-            viewModel.onSafGranted(SafGrantTarget.AllFilesAccess)
+            viewModel.onSafGranted(pendingAllFilesTarget())
         } else if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             !attemptedGenericAllFilesAccess &&
@@ -187,9 +187,13 @@ class MainActivity : AppCompatActivity() {
             startActivity(createGenericAllFilesAccessIntent())
         } else {
             attemptedGenericAllFilesAccess = false
-            viewModel.onSafRejected(SafGrantTarget.AllFilesAccess)
+            viewModel.onSafRejected(pendingAllFilesTarget())
         }
     }
+
+    private fun pendingAllFilesTarget(): SafGrantTarget =
+        viewModel.state.value.safGrantTarget?.takeIf { it == SafGrantTarget.RetroArchAllFiles }
+            ?: SafGrantTarget.AllFilesAccess
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op: notification is non-critical */ }
@@ -525,6 +529,7 @@ class MainActivity : AppCompatActivity() {
         android.util.Log.i("RAProxy/SmartCache", "showSafGrantDialog target=$target")
         val messageRes = when (target) {
             SafGrantTarget.RetroArch -> R.string.saf_dialog_message
+            SafGrantTarget.RetroArchAllFiles -> R.string.retroarch_all_files_access_message
             SafGrantTarget.SmartCacheRetroArch -> R.string.smart_cache_retroarch_access_message
             SafGrantTarget.Dolphin -> R.string.dolphin_saf_dialog_message
             SafGrantTarget.Ppsspp -> R.string.ppsspp_saf_dialog_message
@@ -541,6 +546,7 @@ class MainActivity : AppCompatActivity() {
                     SafGrantTarget.SmartCacheRetroArch -> smartCacheRetroArchSafLauncher.launch(Unit)
                     SafGrantTarget.Dolphin -> dolphinSafLauncher.launch(Unit)
                     SafGrantTarget.Ppsspp -> ppssppSafLauncher.launch(Unit)
+                    SafGrantTarget.RetroArchAllFiles,
                     SafGrantTarget.AllFilesAccess -> launchAllFilesAccessSettings()
                     SafGrantTarget.SmartCacheRom -> smartCacheRomSafLauncher.launch(viewModel.consumePendingSmartCacheRomGrantPath())
                 }
@@ -552,6 +558,7 @@ class MainActivity : AppCompatActivity() {
                     SafGrantTarget.SmartCacheRetroArch -> viewModel.onSafRejected(SafGrantTarget.SmartCacheRetroArch)
                     SafGrantTarget.Dolphin -> viewModel.onSafRejected(SafGrantTarget.Dolphin)
                     SafGrantTarget.Ppsspp -> viewModel.onSafRejected(SafGrantTarget.Ppsspp)
+                    SafGrantTarget.RetroArchAllFiles -> viewModel.onSafRejected(SafGrantTarget.RetroArchAllFiles)
                     SafGrantTarget.AllFilesAccess -> viewModel.onSafRejected(SafGrantTarget.AllFilesAccess)
                     SafGrantTarget.SmartCacheRom -> viewModel.onSafRejected(SafGrantTarget.SmartCacheRom)
                 }
@@ -600,7 +607,7 @@ class MainActivity : AppCompatActivity() {
             attemptedGenericAllFilesAccess = true
             allFilesAccessLauncher.launch(createGenericAllFilesAccessIntent())
         } else {
-            viewModel.onSafRejected(SafGrantTarget.AllFilesAccess)
+            viewModel.onSafRejected(pendingAllFilesTarget())
         }
     }
 

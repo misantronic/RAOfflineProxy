@@ -53,9 +53,9 @@ enum class Emulator(
             shizukuKey = "retroarch",
             loadSafUri = { context -> PrefsConstants.loadSafUri(context) },
             detectHardcoreEnabled = ::detectHardcoreEnabled,
-            patch = { context, treeUri, _ -> patchRetroArchCfg(context, treeUri) },
+            patch = { context, treeUri, _ -> patchRetroArch(context, treeUri) },
             revert = { context, treeUri, restoreHardcore ->
-                revertRetroArchCfg(context, treeUri, restoreHardcore)
+                revertRetroArch(context, treeUri, restoreHardcore)
             }
         )
     ),

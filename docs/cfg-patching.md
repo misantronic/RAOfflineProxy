@@ -71,6 +71,15 @@ For RetroArch, the app patches `retroarch.cfg`.
 - On Android 12 and below, if folder access is needed, the app can prompt you to grant access to the RetroArch folder that contains `retroarch.cfg`
 - Before patching, it creates a one-time sibling backup named `retroarch.raofflineproxy.cfg` if that backup does not already exist
 
+If `retroarch.cfg` is out of reach (Android 11 and newer, without a working folder grant), the app asks for **All Files Access** and uses RetroArch **core override files** instead:
+
+- It adds the proxy host and "hardcore off" to `RetroArch/config/<core>/<core>.cfg` for the most used achievement cores and for every core that already has a folder there. `retroarch.cfg` is not touched, and your other override settings stay as they are
+- If you use a less common core for the first time, start a game with it once, then stop and start the proxy so the core is picked up
+- Your RetroArch config directory must be `RetroArch/config` (RetroArch: Settings > Directory > Config)
+- **Load Override Files Automatically** must stay enabled in RetroArch (this is the default)
+- Your login cannot be imported this way, so log in through the app
+- If you cancel the All Files Access request, the app offers the folder grant as before
+
 == Dolphin
 
 For Dolphin, the app patches `Config/RetroAchievements.ini`.
@@ -109,7 +118,7 @@ When you press **Stop proxy**, the app reverts any enabled emulator configs that
 
 == RetroArch
 
-The app reverts `retroarch.cfg` to clear the custom server setting so RetroArch connects directly to RetroAchievements again.
+The app reverts `retroarch.cfg` to clear the custom server setting so RetroArch connects directly to RetroAchievements again. If core override files were used, it restores them, deletes the ones it created and also removes the proxy host from override files you saved while the proxy was running.
 
 == Dolphin
 
