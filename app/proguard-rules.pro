@@ -13,3 +13,8 @@
     public long getLength();
     public int read(long, byte[], int);
 }
+
+# ShizukuShellRunner looks this private method up by reflection.
+-keepclassmembers class rikka.shizuku.Shizuku {
+    private static rikka.shizuku.ShizukuRemoteProcess newProcess(java.lang.String[], java.lang.String[], java.lang.String);
+}

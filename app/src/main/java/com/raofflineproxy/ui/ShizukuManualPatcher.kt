@@ -14,6 +14,8 @@ import com.raofflineproxy.R
 import com.raofflineproxy.proxyValue
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -26,6 +28,7 @@ private const val SHIZUKU_ACTION_PATCH = "patch"
 private const val SHIZUKU_SERVICE_TAG = "manual_emulator_patcher"
 private const val TAG = "RAProxy/ShizukuManual"
 private val SHIZUKU_SERVICE_TIMEOUT = 20.seconds
+private val SHIZUKU_SHELL_TIMEOUT = 30.seconds
 
 internal suspend fun executeShizukuManualPatch(
     context: Context,
@@ -66,6 +69,19 @@ internal suspend fun executeShizukuManualPatch(
             }
         })
         .toString()
+    if (!PrefsConstants.loadShizukuShellFallback(context)) {
+        executeViaUserService(context, support, action, requestJson)?.let { return it }
+    }
+    return executeViaShell(context, support, action, requestJson)
+}
+
+// Returns null when the user service never connected, so nothing has been patched yet.
+private suspend fun executeViaUserService(
+    context: Context,
+    support: EmulatorSupport,
+    action: String,
+    requestJson: String
+): ManualPatchExecutionResult? {
     val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuManualPatcherService::class.java.name)
     )
@@ -97,34 +113,10 @@ internal suspend fun executeShizukuManualPatch(
                     val patcher = IShizukuManualPatcher.Stub.asInterface(service)
                     Thread {
                         val result = runCatching {
-                            val rawResponse = patcher.execute(requestJson)
-                            if (rawResponse.isNullOrBlank()) {
-                                Log.e(TAG, "Shizuku service returned an empty response for action=$action")
-                                return@runCatching ManualPatchExecutionResult(
-                                    success = false,
-                                    message = context.getString(R.string.manual_patching_shizuku_service_no_response)
-                                )
-                            }
-
-                            val response = JSONObject(rawResponse)
-                            val detectedHardcore = response.optJSONObject("hardcoreWasEnabled")
-                            ManualPatchExecutionResult(
-                                success = response.optBoolean("success", false),
-                                needsPpssppSafGrant = response.optBoolean("needsPpssppSafGrant", false),
-                                message = response.optString("message").takeIf { it.isNotBlank() }
-                                    ?: context.getString(R.string.manual_patching_shizuku_service_no_response),
-                                hardcoreWasEnabled = Emulator.SHIZUKU_MANAGED
-                                    .filter { support.isEnabled(it) }
-                                    .associateWith { emulator ->
-                                        detectedHardcore?.optBoolean(requireConfigOverride(emulator).shizukuKey, false) == true
-                                    }
-                            )
+                            parseManualPatchResponse(context, support, action, patcher.execute(requestJson))
                         }.getOrElse {
                             Log.e(TAG, "Shizuku client call failed for action=$action", it)
-                            ManualPatchExecutionResult(
-                                success = false,
-                                message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
-                            )
+                            shizukuErrorResult(context, it)
                         }
 
                         Log.i(TAG, "action=$action user service replied success=${result.success} message=${result.message}")
@@ -151,24 +143,79 @@ internal suspend fun executeShizukuManualPatch(
                 Shizuku.bindUserService(userServiceArgs, connection)
             }.onFailure {
                 Log.e(TAG, "action=$action binding user service failed", it)
-                finish(
-                    ManualPatchExecutionResult(
-                        success = false,
-                        message = context.getString(R.string.manual_patching_shizuku_service_error, it.message ?: "Unknown error")
-                    )
-                )
+                finish(shizukuErrorResult(context, it))
             }
         }
     }
 
-    return result ?: run {
-        Log.e(TAG, "action=$action timed out after $SHIZUKU_SERVICE_TIMEOUT, serviceConnected=${serviceConnected.get()}")
-        ManualPatchExecutionResult(
-            success = false,
-            message = context.getString(R.string.manual_patching_shizuku_service_timeout)
+    if (result != null) return result
+
+    Log.e(TAG, "action=$action timed out after $SHIZUKU_SERVICE_TIMEOUT, serviceConnected=${serviceConnected.get()}")
+    return if (serviceConnected.get()) shizukuTimeoutResult(context) else null
+}
+
+private suspend fun executeViaShell(
+    context: Context,
+    support: EmulatorSupport,
+    action: String,
+    requestJson: String
+): ManualPatchExecutionResult {
+    Log.i(TAG, "action=$action using Shizuku shell, ${describeShizukuServer()}")
+    val response = CompletableDeferred<String>()
+    thread(name = "shizuku-shell-patch") {
+        response.complete(
+            executeManualPatchRequest(requestJson, context.applicationContext, ShellPatchFiles(ShizukuShellRunner))
         )
     }
+
+    val result = withTimeoutOrNull(SHIZUKU_SHELL_TIMEOUT) { response.await() }
+        ?.let { parseManualPatchResponse(context, support, action, it) }
+        ?: shizukuTimeoutResult(context)
+    Log.i(TAG, "action=$action shell replied success=${result.success} message=${result.message}")
+    PrefsConstants.saveShizukuShellFallback(context, result.success || result.needsPpssppSafGrant)
+    return result
 }
+
+private fun parseManualPatchResponse(
+    context: Context,
+    support: EmulatorSupport,
+    action: String,
+    rawResponse: String?
+): ManualPatchExecutionResult {
+    if (rawResponse.isNullOrBlank()) {
+        Log.e(TAG, "Shizuku returned an empty response for action=$action")
+        return ManualPatchExecutionResult(
+            success = false,
+            message = context.getString(R.string.manual_patching_shizuku_service_no_response)
+        )
+    }
+
+    val response = JSONObject(rawResponse)
+    val detectedHardcore = response.optJSONObject("hardcoreWasEnabled")
+    return ManualPatchExecutionResult(
+        success = response.optBoolean("success", false),
+        needsPpssppSafGrant = response.optBoolean("needsPpssppSafGrant", false),
+        message = response.optString("message").takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.manual_patching_shizuku_service_no_response),
+        hardcoreWasEnabled = Emulator.SHIZUKU_MANAGED
+            .filter { support.isEnabled(it) }
+            .associateWith { emulator ->
+                detectedHardcore?.optBoolean(requireConfigOverride(emulator).shizukuKey, false) == true
+            }
+    )
+}
+
+private fun shizukuErrorResult(context: Context, error: Throwable): ManualPatchExecutionResult =
+    ManualPatchExecutionResult(
+        success = false,
+        message = context.getString(R.string.manual_patching_shizuku_service_error, error.message ?: "Unknown error")
+    )
+
+private fun shizukuTimeoutResult(context: Context): ManualPatchExecutionResult =
+    ManualPatchExecutionResult(
+        success = false,
+        message = context.getString(R.string.manual_patching_shizuku_service_timeout)
+    )
 
 private fun describeShizukuServer(): String =
     runCatching { "Shizuku version=${Shizuku.getVersion()} uid=${Shizuku.getUid()}" }
@@ -211,163 +258,166 @@ class ShizukuManualPatcherService() : IShizukuManualPatcher.Stub() {
         System.exit(0)
     }
 
-    override fun execute(requestJson: String): String {
-        Log.i(TAG, "Shizuku user service execute request=$requestJson")
-        return runCatching {
-            val request = JSONObject(requestJson)
-            val action = request.getString("action")
-            val proxyAddress = request.getString("proxyAddress")
-            val ppssppRootMode = request.optString("ppssppRootMode")
-                .takeIf { it.isNotBlank() }
-                ?.let { stored -> PrefsConstants.PpssppRootMode.entries.firstOrNull { it.name == stored } }
-                ?: PrefsConstants.PpssppRootMode.Unknown
-            val ppssppIniPath = request.optString("ppssppIniPath").takeIf { it.isNotBlank() }
-            val enabledEmulators = request.getJSONArray("enabledEmulators")
-            val requestedHardcore = request.optJSONObject("hardcoreWasEnabled")
-            val messages = mutableListOf<String>()
-            val detectedHardcore = JSONObject()
+    override fun execute(requestJson: String): String =
+        executeManualPatchRequest(requestJson, context, DirectPatchFiles)
+}
 
-            for (index in 0 until enabledEmulators.length()) {
-                val requestedKey = enabledEmulators.getString(index)
-                val emulator = Emulator.SHIZUKU_MANAGED.firstOrNull {
-                    requireConfigOverride(it).shizukuKey == requestedKey
-                }
-                emulator?.let { forceStopPackages(it.packageCandidates) }
-                val restoreHardcore = requestedHardcore?.optBoolean(requestedKey, false) == true
-                val detectHardcore = emulator?.let { requireConfigOverride(it).detectHardcoreEnabled }
-                    ?: { false }
+internal fun executeManualPatchRequest(requestJson: String, context: Context?, files: PatchFiles): String {
+    Log.i(TAG, "manual patch request=$requestJson")
+    return runCatching {
+        val request = JSONObject(requestJson)
+        val action = request.getString("action")
+        val proxyAddress = request.getString("proxyAddress")
+        val ppssppRootMode = request.optString("ppssppRootMode")
+            .takeIf { it.isNotBlank() }
+            ?.let { stored -> PrefsConstants.PpssppRootMode.entries.firstOrNull { it.name == stored } }
+            ?: PrefsConstants.PpssppRootMode.Unknown
+        val ppssppIniPath = request.optString("ppssppIniPath").takeIf { it.isNotBlank() }
+        val enabledEmulators = request.getJSONArray("enabledEmulators")
+        val requestedHardcore = request.optJSONObject("hardcoreWasEnabled")
+        val messages = mutableListOf<String>()
+        val detectedHardcore = JSONObject()
 
-                val result = when (emulator) {
-                    Emulator.RetroArch -> {
-                        transformFirstExistingFile(
-                            candidates = RETROARCH_SOURCE_CANDIDATES,
-                            patchMessage = "RetroArch patched successfully.",
-                            revertMessage = "RetroArch reverted successfully.",
-                            unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
-                                "Could not patch RetroArch automatically."
-                            } else {
-                                "Could not revert RetroArch automatically."
-                            },
-                            action = action,
-                            detectHardcore = detectHardcore,
-                            transform = {
-                                if (action == SHIZUKU_ACTION_PATCH) buildPatchedContent(it, proxyAddress)
-                                else buildRevertedContent(it, restoreHardcore)
-                            }
-                        )
-                    }
+        for (index in 0 until enabledEmulators.length()) {
+            val requestedKey = enabledEmulators.getString(index)
+            val emulator = Emulator.SHIZUKU_MANAGED.firstOrNull {
+                requireConfigOverride(it).shizukuKey == requestedKey
+            }
+            emulator?.let { files.forceStop(it.packageCandidates) }
+            val restoreHardcore = requestedHardcore?.optBoolean(requestedKey, false) == true
+            val detectHardcore = emulator?.let { requireConfigOverride(it).detectHardcoreEnabled }
+                ?: { false }
 
-                    Emulator.Dolphin -> {
-                        val globalResult = transformFirstExistingFile(
-                            candidates = DOLPHIN_SHIZUKU_SOURCE_CANDIDATES,
-                            patchMessage = "Dolphin patched successfully.",
-                            revertMessage = "Dolphin reverted successfully.",
-                            unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
-                                "Could not patch Dolphin automatically."
-                            } else {
-                                "Could not revert Dolphin automatically."
-                            },
-                            action = action,
-                            detectHardcore = detectHardcore,
-                            transform = {
-                                if (action == SHIZUKU_ACTION_PATCH) buildPatchedDolphinContent(it, proxyAddress)
-                                else buildRevertedDolphinContent(it, restoreHardcore)
-                            }
-                        )
-                        if (!globalResult.success) {
-                            globalResult
-                        } else if (action == SHIZUKU_ACTION_PATCH) {
-                            val directory = DOLPHIN_GAME_SETTINGS_SOURCE_CANDIDATES
-                                .asSequence()
-                                .map(::File)
-                                .firstOrNull(File::isDirectory)
-                            if (directory == null) {
-                                globalResult
-                            } else {
-                                val overrideResult = patchDolphinGameSettingsViaFile(directory)
-                                if (!overrideResult.success) {
-                                    ServiceFileResult(success = false, message = overrideResult.message ?: globalResult.message)
-                                } else {
-                                    val serviceContext = context
-                                        ?: return JSONObject()
-                                            .put("success", false)
-                                            .put("message", "Shizuku service context unavailable.")
-                                            .toString()
-                                    persistDolphinGameSettingsOverrides(serviceContext, overrideResult.overrides)
-                                    globalResult
-                                }
-                            }
+            val result = when (emulator) {
+                Emulator.RetroArch -> {
+                    transformFirstExistingFile(
+                        files = files,
+                        candidates = RETROARCH_SOURCE_CANDIDATES,
+                        patchMessage = "RetroArch patched successfully.",
+                        revertMessage = "RetroArch reverted successfully.",
+                        unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
+                            "Could not patch RetroArch automatically."
                         } else {
-                            val serviceContext = context
-                                ?: return JSONObject()
-                                    .put("success", false)
-                                    .put("message", "Shizuku service context unavailable.")
-                                    .toString()
-                            val overrideResult = revertDolphinGameSettingsHardcoreOverrides(serviceContext, null)
+                            "Could not revert RetroArch automatically."
+                        },
+                        action = action,
+                        detectHardcore = detectHardcore,
+                        transform = {
+                            if (action == SHIZUKU_ACTION_PATCH) buildPatchedContent(it, proxyAddress)
+                            else buildRevertedContent(it, restoreHardcore)
+                        }
+                    )
+                }
+
+                Emulator.Dolphin -> {
+                    val globalResult = transformFirstExistingFile(
+                        files = files,
+                        candidates = DOLPHIN_SHIZUKU_SOURCE_CANDIDATES,
+                        patchMessage = "Dolphin patched successfully.",
+                        revertMessage = "Dolphin reverted successfully.",
+                        unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
+                            "Could not patch Dolphin automatically."
+                        } else {
+                            "Could not revert Dolphin automatically."
+                        },
+                        action = action,
+                        detectHardcore = detectHardcore,
+                        transform = {
+                            if (action == SHIZUKU_ACTION_PATCH) buildPatchedDolphinContent(it, proxyAddress)
+                            else buildRevertedDolphinContent(it, restoreHardcore)
+                        }
+                    )
+                    if (!globalResult.success) {
+                        globalResult
+                    } else if (action == SHIZUKU_ACTION_PATCH) {
+                        val directory = DOLPHIN_GAME_SETTINGS_SOURCE_CANDIDATES.firstOrNull(files::isDirectory)
+                        if (directory == null) {
+                            globalResult
+                        } else {
+                            val overrideResult = patchDolphinGameSettingsViaFile(File(directory), files)
                             if (!overrideResult.success) {
                                 ServiceFileResult(success = false, message = overrideResult.message ?: globalResult.message)
                             } else {
+                                val serviceContext = context
+                                    ?: return JSONObject()
+                                        .put("success", false)
+                                        .put("message", "Shizuku service context unavailable.")
+                                        .toString()
+                                persistDolphinGameSettingsOverrides(serviceContext, overrideResult.overrides)
                                 globalResult
                             }
                         }
-                    }
-
-                    Emulator.Ppsspp -> {
-                        val resolvedPpssppPath = resolvePpssppIniPathForService(ppssppIniPath, ppssppRootMode)
-                        if (action == SHIZUKU_ACTION_PATCH && resolvedPpssppPath == null) {
-                            return JSONObject()
+                    } else {
+                        val serviceContext = context
+                            ?: return JSONObject()
                                 .put("success", false)
-                                .put("needsPpssppSafGrant", true)
-                                .put("message", "Could not patch PPSSPP automatically.")
+                                .put("message", "Shizuku service context unavailable.")
                                 .toString()
+                        val overrideResult = revertDolphinGameSettingsHardcoreOverrides(serviceContext, null, files)
+                        if (!overrideResult.success) {
+                            ServiceFileResult(success = false, message = overrideResult.message ?: globalResult.message)
+                        } else {
+                            globalResult
                         }
-                        Log.i(TAG, "PPSSPP resolved path=$resolvedPpssppPath requestPath=$ppssppIniPath")
-                        transformFile(
-                            path = resolvedPpssppPath,
-                            patchMessage = "PPSSPP patched successfully.",
-                            revertMessage = "PPSSPP reverted successfully.",
-                            unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
-                                "Could not patch PPSSPP automatically."
-                            } else {
-                                "Could not revert PPSSPP automatically."
-                            },
-                            action = action,
-                            detectHardcore = detectHardcore,
-                            transform = {
-                                if (action == SHIZUKU_ACTION_PATCH) buildPatchedPpssppContent(it, proxyAddress)
-                                else buildRevertedPpssppContent(it, restoreHardcore)
-                            }
-                        )
                     }
-
-                    else -> ServiceFileResult(success = false, message = "Unknown emulator requested.")
                 }
 
-                if (!result.success) {
-                    return JSONObject()
-                        .put("success", false)
-                        .put("message", result.message)
-                        .toString()
+                Emulator.Ppsspp -> {
+                    val resolvedPpssppPath = resolvePpssppIniPathForService(ppssppIniPath, ppssppRootMode, files::isFile)
+                    if (action == SHIZUKU_ACTION_PATCH && resolvedPpssppPath == null) {
+                        return JSONObject()
+                            .put("success", false)
+                            .put("needsPpssppSafGrant", true)
+                            .put("message", "Could not patch PPSSPP automatically.")
+                            .toString()
+                    }
+                    Log.i(TAG, "PPSSPP resolved path=$resolvedPpssppPath requestPath=$ppssppIniPath")
+                    transformFile(
+                        files = files,
+                        path = resolvedPpssppPath,
+                        patchMessage = "PPSSPP patched successfully.",
+                        revertMessage = "PPSSPP reverted successfully.",
+                        unavailableMessage = if (action == SHIZUKU_ACTION_PATCH) {
+                            "Could not patch PPSSPP automatically."
+                        } else {
+                            "Could not revert PPSSPP automatically."
+                        },
+                        action = action,
+                        detectHardcore = detectHardcore,
+                        transform = {
+                            if (action == SHIZUKU_ACTION_PATCH) buildPatchedPpssppContent(it, proxyAddress)
+                            else buildRevertedPpssppContent(it, restoreHardcore)
+                        }
+                    )
                 }
 
-                messages += result.message
-                detectedHardcore.put(requestedKey, result.hardcoreWasEnabled)
+                else -> ServiceFileResult(success = false, message = "Unknown emulator requested.")
             }
 
-            val response = JSONObject()
-                .put("success", true)
-                .put("message", messages.joinToString("\n"))
-                .put("hardcoreWasEnabled", detectedHardcore)
-                .toString()
-            Log.i(TAG, "Shizuku user service success action=$action")
-            response
-        }.getOrElse {
-            Log.e(TAG, "Shizuku user service failed", it)
-            JSONObject()
-                .put("success", false)
-                .put("message", it.message ?: "Unknown error")
-                .toString()
+            if (!result.success) {
+                return JSONObject()
+                    .put("success", false)
+                    .put("message", result.message)
+                    .toString()
+            }
+
+            messages += result.message
+            detectedHardcore.put(requestedKey, result.hardcoreWasEnabled)
         }
+
+        val response = JSONObject()
+            .put("success", true)
+            .put("message", messages.joinToString("\n"))
+            .put("hardcoreWasEnabled", detectedHardcore)
+            .toString()
+        Log.i(TAG, "manual patch success action=$action")
+        response
+    }.getOrElse {
+        Log.e(TAG, "manual patch failed", it)
+        JSONObject()
+            .put("success", false)
+            .put("message", it.message ?: "Unknown error")
+            .toString()
     }
 }
 
@@ -380,6 +430,7 @@ private data class ServiceFileResult(
 )
 
 private fun transformFirstExistingFile(
+    files: PatchFiles,
     candidates: List<String>,
     patchMessage: String,
     revertMessage: String,
@@ -388,13 +439,14 @@ private fun transformFirstExistingFile(
     detectHardcore: (String) -> Boolean,
     transform: (String) -> String
 ): ServiceFileResult {
-    val target = candidates.asSequence().map(::File).firstOrNull(File::exists)
+    val target = candidates.firstOrNull(files::isFile)
         ?: return ServiceFileResult(success = false, message = unavailableMessage)
 
-    return transformTarget(target, patchMessage, revertMessage, unavailableMessage, action, detectHardcore, transform)
+    return transformTarget(files, target, patchMessage, revertMessage, unavailableMessage, action, detectHardcore, transform)
 }
 
 private fun transformFile(
+    files: PatchFiles,
     path: String?,
     patchMessage: String,
     revertMessage: String,
@@ -403,14 +455,15 @@ private fun transformFile(
     detectHardcore: (String) -> Boolean,
     transform: (String) -> String
 ): ServiceFileResult {
-    val target = path?.let(::File)?.takeIf(File::exists)
+    val target = path?.takeIf(files::isFile)
         ?: return ServiceFileResult(success = false, message = unavailableMessage)
 
-    return transformTarget(target, patchMessage, revertMessage, unavailableMessage, action, detectHardcore, transform)
+    return transformTarget(files, target, patchMessage, revertMessage, unavailableMessage, action, detectHardcore, transform)
 }
 
 private fun transformTarget(
-    target: File,
+    files: PatchFiles,
+    target: String,
     patchMessage: String,
     revertMessage: String,
     unavailableMessage: String,
@@ -418,11 +471,11 @@ private fun transformTarget(
     detectHardcore: (String) -> Boolean,
     transform: (String) -> String
 ): ServiceFileResult = runCatching {
-    val original = target.readText()
+    val original = files.read(target)
     val hardcoreWasEnabled = action == SHIZUKU_ACTION_PATCH && detectHardcore(original)
     val updated = transform(original)
     if (updated != original) {
-        target.writeText(updated)
+        files.write(target, updated)
     }
 
     ServiceFileResult(
@@ -431,6 +484,7 @@ private fun transformTarget(
         hardcoreWasEnabled = hardcoreWasEnabled
     )
 }.getOrElse {
+    Log.e(TAG, "manual patch could not transform $target", it)
     ServiceFileResult(success = false, message = it.message ?: unavailableMessage)
 }
 
@@ -443,7 +497,7 @@ private fun resolvePpssppIniPathForShizuku(context: Context): String? {
 internal fun resolvePpssppIniPathForService(
     rootPath: String?,
     rootMode: PrefsConstants.PpssppRootMode,
-    fileExists: (String) -> Boolean = ::shellFileExists
+    fileExists: (String) -> Boolean
 ): String? {
     val candidates = ppssppIniPathCandidates(rootPath, rootMode)
 
@@ -474,26 +528,6 @@ internal fun ppssppIniPathCandidates(
     }
 }
 
-private fun shellFileExists(path: String): Boolean =
-    runShellCommand("test -f \"$path\"").exitCode == 0
-
-private fun runShellCommand(command: String): ShellCommandResult {
-    val process = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", command))
-    val stdout = process.inputStream.bufferedReader().use { it.readText() }
-    val stderr = process.errorStream.bufferedReader().use { it.readText() }
-    val exitCode = process.waitFor()
-    if (exitCode != 0) {
-        Log.w(TAG, "Shell command failed exitCode=$exitCode command=$command stderr=$stderr")
-    }
-    return ShellCommandResult(exitCode = exitCode, stdout = stdout, stderr = stderr)
-}
-
-private data class ShellCommandResult(
-    val exitCode: Int,
-    val stdout: String,
-    val stderr: String
-)
-
 private fun treeUriToAbsoluteStoragePath(treeUri: Uri): String {
     val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         .takeIf { it.isNotBlank() }
@@ -518,13 +552,5 @@ private fun documentIdToAbsoluteStoragePath(documentId: String): String {
         storageRoot
     } else {
         "$storageRoot/$relativePath"
-    }
-}
-
-private fun forceStopPackages(packageNames: List<String>) {
-    packageNames.forEach { packageName ->
-        runCatching {
-            Runtime.getRuntime().exec(arrayOf("/system/bin/am", "force-stop", packageName)).waitFor()
-        }
     }
 }

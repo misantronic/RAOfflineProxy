@@ -345,7 +345,7 @@ private fun patchDolphinGameSettingsHardcoreOverrides(
 
     if (directDirectories.isNotEmpty()) {
         Log.i(TAG, "game settings patch: starting via file paths=${directDirectories.map { it.path }}")
-        val fileResult = combineDolphinGameSettingsOutcomes(directDirectories.map(::patchDolphinGameSettingsViaFile))
+        val fileResult = combineDolphinGameSettingsOutcomes(directDirectories.map { patchDolphinGameSettingsViaFile(it) })
         Log.i(
             TAG,
             "game settings patch: finished via file success=${fileResult.success} changed=${fileResult.overrides.size} durationMs=${System.currentTimeMillis() - startedAt}"
@@ -368,7 +368,8 @@ private fun combineDolphinGameSettingsOutcomes(outcomes: List<DolphinGameSetting
 
 internal fun revertDolphinGameSettingsHardcoreOverrides(
     context: Context,
-    treeUri: Uri?
+    treeUri: Uri?,
+    files: PatchFiles = DirectPatchFiles
 ): DolphinGameSettingsPatchOutcome {
     val overrides = loadPersistedDolphinGameSettingsOverrides(context)
     if (overrides.isEmpty()) {
@@ -399,8 +400,8 @@ internal fun revertDolphinGameSettingsHardcoreOverrides(
     }
 
     pendingOverrides.forEach { trackedOverride ->
-        val file = resolveDolphinGameSettingsFile(trackedOverride.relativePath)
-        if (file != null && !revertDolphinGameSettingsFile(file, trackedOverride)) {
+        val path = resolveDolphinGameSettingsFile(trackedOverride.relativePath, files)
+        if (path != null && !revertDolphinGameSettingsFile(files, path, trackedOverride)) {
             failedOverrides += trackedOverride
         }
     }
@@ -480,33 +481,30 @@ private fun patchDolphinGameSettingsDirectoryViaSaf(
     return DolphinGameSettingsPatchOutcome(success = true, overrides = overrides)
 }
 
-internal fun patchDolphinGameSettingsViaFile(directory: File): DolphinGameSettingsPatchOutcome {
+internal fun patchDolphinGameSettingsViaFile(
+    directory: File,
+    files: PatchFiles = DirectPatchFiles
+): DolphinGameSettingsPatchOutcome {
     val directoryPath = directory.path
-    val changedFiles = mutableListOf<Pair<File, DolphinGameSettingsOverride>>()
+    val changedFiles = mutableListOf<Pair<String, DolphinGameSettingsOverride>>()
     val overrides = mutableListOf<DolphinGameSettingsOverride>()
-    val iniFiles = directory.listFiles()
-        ?.filter { it.isFile && it.name.endsWith(".ini", ignoreCase = true) }
-        .orEmpty()
-
-    Log.i(TAG, "game settings patch file: directory=$directoryPath iniFiles=${iniFiles.size}")
 
     try {
-        iniFiles.forEach { file ->
-            val original = file.readText()
-            val update = buildPatchedDolphinGameSettingsContent(original) ?: return@forEach
-            writeDolphinFileAtomically(file, update.content)
-            val relativePath = "$DOLPHIN_GAME_SETTINGS_RELATIVE_PATH/${file.name}"
+        val iniNames = files.fileNames(directoryPath).filter { it.endsWith(".ini", ignoreCase = true) }
+        Log.i(TAG, "game settings patch file: directory=$directoryPath iniFiles=${iniNames.size}")
+
+        iniNames.forEach { name ->
+            val path = "$directoryPath/$name"
+            val update = buildPatchedDolphinGameSettingsContent(files.read(path)) ?: return@forEach
+            files.writeAtomically(path, update.content)
+            val relativePath = "$DOLPHIN_GAME_SETTINGS_RELATIVE_PATH/$name"
             val trackedOverride = DolphinGameSettingsOverride(relativePath = relativePath, originalValue = update.originalValue)
-            changedFiles += file to trackedOverride
+            changedFiles += path to trackedOverride
             overrides += trackedOverride
         }
     } catch (e: Exception) {
-        changedFiles.forEach { (file, trackedOverride) ->
-            runCatching {
-                val current = file.readText()
-                val reverted = buildRevertedDolphinGameSettingsContent(current, trackedOverride.originalValue) ?: return@runCatching
-                writeDolphinFileAtomically(file, reverted)
-            }
+        changedFiles.forEach { (path, trackedOverride) ->
+            revertDolphinGameSettingsFile(files, path, trackedOverride)
         }
         return DolphinGameSettingsPatchOutcome(
             success = false,
@@ -525,12 +523,12 @@ private fun resolveDolphinGameSettingsDocument(root: DocumentFile, relativePath:
     }
 }
 
-private fun resolveDolphinGameSettingsFile(relativePath: String): File? {
+private fun resolveDolphinGameSettingsFile(relativePath: String, files: PatchFiles): String? {
     val fileName = relativePath.substringAfterLast('/')
     return DOLPHIN_GAME_SETTINGS_SOURCE_CANDIDATES
         .asSequence()
-        .map { File(it, fileName) }
-        .firstOrNull { it.isFile && it.canRead() && it.canWrite() }
+        .map { "$it/$fileName" }
+        .firstOrNull(files::isWritableFile)
 }
 
 private fun revertDolphinGameSettingsDocument(
@@ -550,12 +548,12 @@ private fun revertDolphinGameSettingsDocument(
 }.getOrDefault(false)
 
 private fun revertDolphinGameSettingsFile(
-    file: File,
+    files: PatchFiles,
+    path: String,
     trackedOverride: DolphinGameSettingsOverride
 ): Boolean = runCatching {
-    val current = file.readText()
-    val reverted = buildRevertedDolphinGameSettingsContent(current, trackedOverride.originalValue) ?: return true
-    writeDolphinFileAtomically(file, reverted)
+    val reverted = buildRevertedDolphinGameSettingsContent(files.read(path), trackedOverride.originalValue) ?: return true
+    files.writeAtomically(path, reverted)
     true
 }.getOrDefault(false)
 
@@ -754,7 +752,7 @@ internal fun ensureDolphinBackupFileExists(target: File, originalContent: String
     backup.writeText(originalContent)
 }
 
-private fun writeDolphinFileAtomically(target: File, content: String) {
+internal fun writeDolphinFileAtomically(target: File, content: String) {
     val atomicFile = AtomicFile(target)
     val bytes = content.toByteArray()
     val output = atomicFile.startWrite()
