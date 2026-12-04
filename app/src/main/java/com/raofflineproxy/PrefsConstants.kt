@@ -27,6 +27,7 @@ object PrefsConstants {
     const val KEY_AUTOSTART_PROXY = "autostart_proxy"
     const val KEY_MANUAL_EMULATOR_PATCHING = "manual_emulator_patching"
     const val KEY_SHIZUKU_MANUAL_PATCHING_ENABLED = "shizuku_manual_patching_enabled"
+    const val KEY_SHIZUKU_SHELL_FALLBACK = "shizuku_shell_fallback"
     const val KEY_ENABLE_SMART_CACHING = "enable_smart_caching"
     const val KEY_DOLPHIN_GAME_SETTINGS_HARDCORE_OVERRIDES = "dolphin_game_settings_hardcore_overrides"
     const val KEY_SKIP_NEXT_CFG_REVERT = "skip_next_cfg_revert"
@@ -234,7 +235,19 @@ object PrefsConstants {
 
     fun saveShizukuManualPatchingEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putBoolean(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED, enabled) }
+            .edit {
+                putBoolean(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED, enabled)
+                remove(KEY_SHIZUKU_SHELL_FALLBACK)
+            }
+    }
+
+    fun loadShizukuShellFallback(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHIZUKU_SHELL_FALLBACK, false)
+
+    fun saveShizukuShellFallback(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_SHIZUKU_SHELL_FALLBACK, enabled) }
     }
 
     fun clearPermissions(context: Context) {
@@ -250,6 +263,7 @@ object PrefsConstants {
                 remove(KEY_SMART_CACHE_ROM_SAF_TREE_URIS)
                 remove(KEY_MANUAL_EMULATOR_PATCHING)
                 remove(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED)
+                remove(KEY_SHIZUKU_SHELL_FALLBACK)
             }
     }
 
