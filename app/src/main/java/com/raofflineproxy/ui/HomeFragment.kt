@@ -38,6 +38,14 @@ class HomeFragment : Fragment() {
         val appIcon: Drawable?
     )
 
+    /** A read-only row for an app that asks the proxy for its host itself ([HOST_PULLING_APPS]). */
+    private data class HostPullingRowViews(
+        val app: HostPullingApp,
+        val row: LinearLayout,
+        val icon: ImageView,
+        val appIcon: Drawable?
+    )
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
         inflater.inflate(R.layout.fragment_home, container, false)
 
@@ -56,6 +64,9 @@ class HomeFragment : Fragment() {
         val emulatorSelectorDialogView = LayoutInflater.from(requireContext())
             .inflate(R.layout.dialog_emulator_selector, null, false)
         val toggles = inflateEmulatorToggles(
+            emulatorSelectorDialogView.findViewById(R.id.layout_emulator_toggles)
+        )
+        val hostPullingRows = inflateHostPullingRows(
             emulatorSelectorDialogView.findViewById(R.id.layout_emulator_toggles)
         )
 
@@ -120,7 +131,8 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.collect { state ->
                 val installedCount = state.emulators.installedCount
-                val noEmulatorInstalled = installedCount == 0 && !state.emulators.argosyInstalled
+                val noEmulatorInstalled = installedCount == 0 && !state.emulators.argosyInstalled &&
+                    !state.emulators.hostPullingAppInstalled
                 val onlyOneInstalled = installedCount == 1
                 val hasManualSetupManagedEmulator = Emulator.SHIZUKU_MANAGED.any { state.emulators.isInstalled(it) }
                 val proxyStartPending = state.proxyToggleInProgress || state.needsSafGrant
@@ -153,8 +165,11 @@ class HomeFragment : Fragment() {
                 btnSupportDevelopment.visibility =
                     if (!state.hideSupportButton && state.hasLoginCredentials) View.VISIBLE else View.GONE
 
-                emulatorLabel.visibility = if (installedCount > 0) View.VISIBLE else View.GONE
-                emulatorSelector.visibility = if (installedCount > 0) View.VISIBLE else View.GONE
+                // An app that pulls the host counts for the list too: with only it installed, the user still sees
+                // what the proxy serves. It never counts in onlyOneInstalled or Select all / none.
+                val showsEmulatorList = installedCount > 0 || state.emulators.hostPullingAppInstalled
+                emulatorLabel.visibility = if (showsEmulatorList) View.VISIBLE else View.GONE
+                emulatorSelector.visibility = if (showsEmulatorList) View.VISIBLE else View.GONE
                 emulatorSelector.isEnabled = !state.proxyRunning
                 emulatorSelector.alpha = if (state.proxyRunning) 0.6f else 1f
                 toggles.forEach { toggle ->
@@ -165,6 +180,11 @@ class HomeFragment : Fragment() {
                     toggle.icon.setImageDrawable(toggle.appIcon)
                     toggle.checkBox.isEnabled = toggle.row.isEnabled
                     toggle.checkBox.isChecked = state.emulators.isEnabled(toggle.emulator)
+                }
+                hostPullingRows.forEach { pulling ->
+                    val installed = pulling.app in state.emulators.hostPullingApps
+                    pulling.row.visibility = if (installed) View.VISIBLE else View.GONE
+                    pulling.icon.setImageDrawable(pulling.appIcon)
                 }
 
                 enabledEmulatorIcons.removeAllViews()
@@ -177,6 +197,17 @@ class HomeFragment : Fragment() {
                     // Drawable.setBounds() mutates the instance itself, so two ImageViews
                     // fighting over the same object's bounds causes icons to intermittently
                     // render blank/clipped depending on which view laid out last.
+                    val clusterIcon = icon.constantState?.newDrawable(resources) ?: icon
+                    enabledEmulatorIcons.addView(ImageView(requireContext()).apply {
+                        layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx).apply {
+                            marginEnd = iconSpacingPx
+                        }
+                        setImageDrawable(clusterIcon)
+                    })
+                }
+                hostPullingRows.forEach { pulling ->
+                    val icon = pulling.appIcon ?: return@forEach
+                    if (pulling.app !in state.emulators.hostPullingApps) return@forEach
                     val clusterIcon = icon.constantState?.newDrawable(resources) ?: icon
                     enabledEmulatorIcons.addView(ImageView(requireContext()).apply {
                         layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx).apply {
@@ -215,6 +246,8 @@ class HomeFragment : Fragment() {
                     if (allEnabled) R.string.emulator_selector_select_none else R.string.emulator_selector_select_all
                 )
                 neutralButton.isEnabled = support.installedCount > 1
+                // Only read-only rows (an app that pulls the host): nothing to select.
+                neutralButton.visibility = if (support.installedCount > 0) View.VISIBLE else View.GONE
             }
 
             refreshNeutralButton()
@@ -246,6 +279,22 @@ class HomeFragment : Fragment() {
                 icon = row.findViewById(R.id.iv_icon),
                 checkBox = row.findViewById(R.id.cb_toggle),
                 appIcon = loadInstalledAppIcon(emulator.packageCandidates)
+            )
+        }
+    }
+
+    private fun inflateHostPullingRows(container: LinearLayout): List<HostPullingRowViews> {
+        val inflater = LayoutInflater.from(container.context)
+        return HOST_PULLING_APPS.map { app ->
+            val row = inflater.inflate(R.layout.view_host_pulling_app, container, false) as LinearLayout
+            row.visibility = View.GONE
+            row.findViewById<TextView>(R.id.tv_label).setText(app.labelRes)
+            container.addView(row)
+            HostPullingRowViews(
+                app = app,
+                row = row,
+                icon = row.findViewById(R.id.iv_icon),
+                appIcon = loadInstalledAppIcon(listOf(app.packageName))
             )
         }
     }

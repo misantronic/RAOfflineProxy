@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.util.AtomicFile
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -28,7 +27,6 @@ private const val DOLPHIN_GAME_SETTINGS_KEY = "HardcoreEnabled"
 internal const val DOLPHIN_SET_HOST_OVERRIDE_ACTION_SUFFIX = ".action.SET_RETROACHIEVEMENTS_HOST_OVERRIDE"
 internal const val DOLPHIN_CLEAR_HOST_OVERRIDE_ACTION_SUFFIX = ".action.CLEAR_RETROACHIEVEMENTS_HOST_OVERRIDE"
 internal const val DOLPHIN_HOST_OVERRIDE_EXTRA = "host"
-private const val DOLPHIN_PULLS_PROXY_META_DATA = "com.raofflineproxy.PULLS_AUTOMATION_API"
 private const val DOLPHIN_CFG_RELATIVE_PATH = "Config/RetroAchievements.ini"
 
 private val DOLPHIN_SOURCE_CANDIDATES by lazy {
@@ -135,20 +133,7 @@ private fun dolphinBroadcastOverridePackages(context: Context): List<String> =
     }
 
 private fun dolphinPullPackages(context: Context): List<String> =
-    resolveInstalledDolphinPackages(context).filter { packageName ->
-        runCatching { dolphinApplicationMetaData(context, packageName)?.getBoolean(DOLPHIN_PULLS_PROXY_META_DATA) }
-            .getOrNull() == true
-    }
-
-private fun dolphinApplicationMetaData(context: Context, packageName: String): Bundle? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.packageManager
-            .getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
-            .metaData
-    } else {
-        @Suppress("DEPRECATION")
-        context.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData
-    }
+    resolveInstalledDolphinPackages(context).filter { packageName -> pullsAutomationApi(context, packageName) }
 
 internal fun supportsDolphinBroadcastOverride(context: Context): Boolean =
     dolphinPullPackages(context).isNotEmpty() || dolphinBroadcastOverridePackages(context).isNotEmpty()

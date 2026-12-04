@@ -48,6 +48,7 @@
         <package android:name="io.github.kyannon.gbads" />
         <package android:name="com.nendo.argosy" />
         <package android:name="com.nendo.argosy.debug" />
+        <package android:name="com.pokedaisy.app" />
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
