@@ -58,7 +58,7 @@ val status = result?.getString("status")
 | `result` | Meaning |
 |---|---|
 | `ok` | Done, or nothing to do |
-| `no_emulator_enabled` | No emulator is enabled in RAOfflineProxy |
+| `no_emulator_enabled` | No emulator is enabled in RAOfflineProxy, and no app that [asks for the host](#emulators-that-ask-for-the-host) or brings its own proxy setting is installed |
 | `port_unavailable` | Another app uses the proxy port |
 | `patch_failed` | An emulator config couldn't be patched, open RAOfflineProxy to fix it |
 | `foreground_service_not_allowed` | Android blocked starting the proxy from the background, see below |
@@ -146,7 +146,7 @@ Declare it in your manifest, so RAOfflineProxy never patches or reverts your con
     android:value="true" />
 ```
 
-An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_APPS`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Home then lists it as a read-only row, checked, since the proxy can't stop it from asking. Open a pull request or an issue to be added.
+An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_APPS`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Home then lists it as a dimmed, read-only row, checked, since the proxy can't stop it from asking. Open a pull request or an issue to be added.
 
 ## Example: sleep manager
 

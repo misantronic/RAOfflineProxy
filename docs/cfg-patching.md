@@ -51,7 +51,9 @@ This requires an emulator build that actually ships the receiver. See [Platforms
 
 Each supported emulator is patched and reverted independently depending on which emulator toggles are enabled in the app.
 
-[Argosy Launcher](https://github.com/rommapp/argosy-launcher) is the exception: it has its own proxy URL setting, so RAOfflineProxy does not patch it at all.
+[Argosy Launcher](https://github.com/rommapp/argosy-launcher) is an exception: it has its own proxy URL setting, so RAOfflineProxy does not patch it at all.
+
+[PokeDaisy](https://pokedaisy.com) (1.7.0 or newer) is not patched either: it [asks the proxy for its host](/automation-api#emulators-that-ask-for-the-host) when a game starts. Turn on the RAOfflineProxy switch in PokeDaisy under Settings > RetroAchievements. The emulator list shows PokeDaisy as a dimmed entry that you can't switch off, and it is enough to start the proxy even without another emulator.
 
 Patching and reverting happen **automatically** when you start and stop the proxy: there is no separate setup step. For the patched settings to be picked up reliably, fully close the emulator before starting or stopping the proxy, then relaunch it afterward.
 

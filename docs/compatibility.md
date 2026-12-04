@@ -18,7 +18,7 @@ Tested RAOfflineProxy on a device not listed here? [Fill out the Device Compatib
 
 ## Which emulators are supported on Android?
 
-RAOfflineProxy currently supports **RetroArch, Dolphin, PPSSPP, ARMSX2, WatermelonDS, and Flycast on Android**.
+RAOfflineProxy currently supports **RetroArch, Dolphin, PPSSPP, ARMSX1, ARMSX2, WatermelonDS, SeedlessDS, Flycast, GBA DS, and PokeDaisy on Android**. See [Platforms](/platforms) for the full list and the minimum versions.
 
 That support depends on emulator-specific behavior:
 
@@ -31,7 +31,7 @@ Other emulators are not just a different frontend. They may use different config
 
 That means support for another emulator would require emulator-specific implementation, testing, and maintenance rather than a simple toggle.
 
-For that reason, emulators beyond RetroArch, Dolphin, PPSSPP, ARMSX2, WatermelonDS, and Flycast are currently **not supported**, even if they also expose RetroAchievements features.
+For that reason, emulators that are not on the [Platforms](/platforms) page are currently **not supported**, even if they also expose RetroAchievements features.
 
 The Linux port is also centered around **RetroArch**.
 

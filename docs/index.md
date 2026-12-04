@@ -95,6 +95,10 @@ features:
           <img src="/emucorex.svg" alt="EmuCoreX logo">
           <span>EmuCoreX</span>
         </div>
+        <div class="supported-platforms__item">
+          <img class="supported-platforms__logo--rounded" src="/pokedaisy.png" alt="PokeDaisy logo">
+          <span>PokeDaisy</span>
+        </div>
       </div>
     </div>
     <div class="supported-platforms__group">
