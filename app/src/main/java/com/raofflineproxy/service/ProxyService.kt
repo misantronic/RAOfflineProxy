@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
@@ -489,11 +490,15 @@ class ProxyService : Service() {
             runningInProcess = false
             _runtime.value = ServiceRuntime()
         }
-        _playing.value = null
         CacheQueueAlarm.cancel(this)
         CacheQueueWakeLock.release()
         FolderWatchWakeLock.release()
         proxyServer.stop()
+        // After the server stops, so a request still in flight can't set a game again.
+        synchronized(runtimeLock) {
+            _playing.value = null
+            lastActivityForOthers = 0L
+        }
         if (networkCallbackRegistered) {
             runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
@@ -590,20 +595,30 @@ class ProxyService : Service() {
         _runtime.value = ServiceRuntime(running = listening, online = isServerReachable(), queueLoginBlocked = queueLoginBlocked)
     }
 
+    // Same guard as publishRuntime(): once onDestroy has run, a late request can't set a game again.
+    private fun publishPlaying(transform: (PlayingGame?) -> PlayingGame?) = synchronized(runtimeLock) {
+        if (!runningInProcess) return
+        _playing.update(transform)
+    }
+
     private fun onGameActivity(activity: GameActivity) {
         val gameId = activity.gameId
         lastGameActivityAt = System.currentTimeMillis()
         lastProxyActivityAt = lastGameActivityAt
-        lastActivityForOthers = lastGameActivityAt
+        synchronized(runtimeLock) {
+            if (runningInProcess) lastActivityForOthers = lastGameActivityAt
+        }
         if (gameId != recentGameId) {
             recentGameId = gameId
             recentGameTitle = null
-            gameId.toIntOrNull()?.let { _playing.value = PlayingGame(it, null, lastGameActivityAt) }
+            val startedAt = lastGameActivityAt
+            // A game id that isn't a number isn't a RetroAchievements game: show no game rather than the last one.
+            publishPlaying { gameId.toIntOrNull()?.let { PlayingGame(it, null, startedAt) } }
             serviceScope.launch {
                 val title = loadCachedGameTitle(gameId)
                 if (recentGameId == gameId) {
                     recentGameTitle = title
-                    _playing.value?.takeIf { it.gameId.toString() == gameId }?.let { _playing.value = it.copy(title = title) }
+                    publishPlaying { current -> current?.takeIf { it.gameId.toString() == gameId }?.copy(title = title) ?: current }
                     if (!isServerReachable()) {
                         updateNotification()
                     }
