@@ -32,7 +32,6 @@ class CachedGamesHeaderAdapter(
 
     data class HeaderState(
         val smartCacheEnabled: Boolean = false,
-        val showSmartCache: Boolean = true,
         val scanEnabled: Boolean = false,
         val clearEnabled: Boolean = true,
         val showNoCachedGames: Boolean = false,
@@ -113,7 +112,6 @@ class CachedGamesHeaderAdapter(
 
         fun bind(s: HeaderState) {
             bindSearch(s)
-            btnSmartCache.visibility = if (s.showSmartCache) View.VISIBLE else View.GONE
             btnSmartCache.isEnabled = s.smartCacheEnabled
             btnSmartCache.alpha = if (s.smartCacheEnabled) 1f else 0.38f
 

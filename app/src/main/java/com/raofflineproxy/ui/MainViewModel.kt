@@ -1,6 +1,7 @@
 package com.raofflineproxy.ui
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
@@ -11,6 +12,14 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
+import com.raofflineproxy.adb.AdbEmulators
+import com.raofflineproxy.adb.AdbPatchStore
+import com.raofflineproxy.adb.AdbRuntimeOverrides
+import com.raofflineproxy.adb.AdbSetupOperation
+import com.raofflineproxy.adb.AdbSetupService
+import com.raofflineproxy.adb.AdbSetupStatus
+import com.raofflineproxy.adb.adbStoragePathFromTreeUri
+import com.raofflineproxy.adb.ppssppIniPathsForFolder
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.raofflineproxy.BuildConfig
@@ -127,10 +136,9 @@ sealed interface MainUiEvent {
     data object PromptManualCredentials : MainUiEvent
     data object PromptCredentialsForCaching : MainUiEvent
     data object PromptLoginChoice : MainUiEvent
-    data object OpenShizukuGuide : MainUiEvent
+    data object ShowWirelessDebuggingInstructions : MainUiEvent
+    data object ChooseAdbPpssppFolder : MainUiEvent
     data class ShowAppUpdate(val update: AppUpdateInfo) : MainUiEvent
-    data object RequestShizukuPermission : MainUiEvent
-    data object PromptPpssppShizukuRootMode : MainUiEvent
     /** A companion emulator has a library provider but has not been allowed to share it.
      *  Carries the emulator packages to ask, in order. */
     data class RequestCompanionLibraryConsent(val packages: List<String>) : MainUiEvent
@@ -150,7 +158,8 @@ data class MainUiState(
     val hasLoginCredentials: Boolean = false,
     val authState: AuthState = AuthState.Unknown,
     val autostartProxy: Boolean = false,
-    val manualEmulatorPatchingEnabled: Boolean = false,
+    val wirelessDebuggingEnabled: Boolean = false,
+    val adbSetupWorking: Boolean = false,
     val smartCachingEnabled: Boolean = true,
     val appUpdateCheckEnabled: Boolean = true,
     val hideSupportButton: Boolean = false,
@@ -167,11 +176,6 @@ data class MainUiState(
     val pendingSafGrantTargets: List<SafGrantTarget> = emptyList(),
     val cfgCopyBackPath: String? = null,
     val cfgIsPatched: Boolean? = null,
-    val shizukuStatus: ShizukuStatus = ShizukuStatus.Unsupported,
-    val shizukuManualPatchingEnabled: Boolean = false,
-    val shizukuOperationInProgress: Boolean = false,
-    val showPpssppShizukuRootModePrompt: Boolean = false,
-    val ppssppShizukuRootModeUnknown: Boolean = false,
     val scanInProgress: Boolean = false,
     val scanProgress: String? = null,
     val queuedRomCount: Int = 0,
@@ -183,18 +187,13 @@ data class MainUiState(
     val availableAppUpdate: AppUpdateInfo? = null
 ) {
     val canStartWithoutEmulator: Boolean = emulators.canStartProxy
-    val hasShizukuManagedEnabledEmulator: Boolean = emulators.hasAnyShizukuManagedEnabled
 
     fun clearedPermissions(): MainUiState = copy(
-        manualEmulatorPatchingEnabled = false,
         needsSafGrant = false,
         safGrantTarget = null,
         pendingSafGrantTargets = emptyList(),
         cfgCopyBackPath = null,
-        cfgIsPatched = null,
-        shizukuManualPatchingEnabled = false,
-        showPpssppShizukuRootModePrompt = false,
-        ppssppShizukuRootModeUnknown = true
+        cfgIsPatched = null
     )
 }
 
@@ -208,6 +207,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         @Volatile
         var loginChoiceSkipped = false
+
+        @Volatile
+        var pendingAdbProxyStart = false
+
+        @Volatile
+        var lastHandledAdbStatus: AdbSetupStatus? = null
     }
 
     private val application = app
@@ -235,7 +240,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val consentRequestedPackages = mutableSetOf<String>()
     private var pendingSmartCacheRomGrantPaths = emptyList<String>()
     private var pendingSmartCacheGrantTargets = emptyList<SafGrantTarget>()
-    private var pendingPpssppShizukuRootModePrompt = false
     private var smartCacheAllFilesRejectedThisRun = false
     private var pendingCredentialAction: PendingCredentialAction? = null
     private var credentialsPromptActive = false
@@ -312,7 +316,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         _state.value = _state.value.copy(
             autostartProxy = loadAutostartPref(),
-            manualEmulatorPatchingEnabled = loadManualEmulatorPatchingEnabled(),
+            wirelessDebuggingEnabled = loadWirelessDebuggingEnabled(),
             smartCachingEnabled = loadSmartCachingEnabled(),
             appUpdateCheckEnabled = loadAppUpdateCheckEnabled(),
             hideSupportButton = loadHideSupportButtonEnabled(),
@@ -320,11 +324,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             showLockedAchievements = loadShowLockedAchievementsEnabled(),
             usageStatsConsent = PrefsConstants.loadUsageStatsConsent(app),
             proxyPort = PrefsConstants.loadProxyPort(app),
-            emulators = emulatorSupport,
-            shizukuStatus = resolveShizukuStatus(app),
-            shizukuManualPatchingEnabled = loadShizukuManualPatchingEnabled(),
-            ppssppShizukuRootModeUnknown = loadPpssppRootMode() == PrefsConstants.PpssppRootMode.Unknown
+            emulators = emulatorSupport
         )
+        observeAdbSetup()
         restoreDolphinCredentialsOnLaunch(emulatorSupport)
         validateToken()
         viewModelScope.launch {
@@ -409,7 +411,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             val shouldKeepRunning = ProxyService.shouldKeepRunning(app)
-            if (loadManualEmulatorPatchingEnabled()) {
+            if (loadWirelessDebuggingEnabled()) {
                 val proxyRunning = ProxyService.isRunning(app)
                 if (!proxyRunning) {
                     if (shouldKeepRunning) {
@@ -425,6 +427,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
 
                     val prefs = app.getSharedPreferences(PrefsConstants.PREFS_NAME, Context.MODE_PRIVATE)
+                    withContext(Dispatchers.IO) { AdbRuntimeOverrides.revert(app, prefs) }
+                        ?.let { SnackbarManager.showError(it.message) }
                     for (emulator in Emulator.BROADCAST_MANAGED) {
                         if (!prefs.getBoolean(emulator.patchedThisRunPrefsKey, false)) continue
                         val result = withContext(Dispatchers.IO) { revertBroadcastCfg(app, emulator) }
@@ -613,65 +617,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun refreshShizukuStatus() {
-        val app = getApplication<Application>()
-        _state.value = _state.value.copy(shizukuStatus = resolveShizukuStatus(app))
-    }
-
-    fun requestShizukuPermission() {
-        when (_state.value.shizukuStatus) {
-            ShizukuStatus.PermissionDenied -> _events.tryEmit(MainUiEvent.RequestShizukuPermission)
-            ShizukuStatus.NotInstalled,
-            ShizukuStatus.NotRunning -> _events.tryEmit(MainUiEvent.OpenShizukuGuide)
-            else -> Unit
-        }
-    }
-
-    fun onShizukuPermissionGranted() {
-        val app = getApplication<Application>()
-        refreshShizukuStatus()
-
-        if (!_state.value.manualEmulatorPatchingEnabled || _state.value.proxyRunning) {
-            return
-        }
-
-        if (_state.value.shizukuStatus != ShizukuStatus.Ready || _state.value.shizukuManualPatchingEnabled) {
-            return
-        }
-
-        PrefsConstants.saveShizukuManualPatchingEnabled(app, true)
-        _state.value = _state.value.copy(shizukuManualPatchingEnabled = true)
-        SnackbarManager.showMessage(str(R.string.manual_patching_shizuku_enabled), SnackbarDuration.Indefinite)
-    }
-
-    fun toggleShizukuManualPatchingEnabled() {
-        val app = getApplication<Application>()
-        viewModelScope.launch {
-            if (_state.value.shizukuOperationInProgress) return@launch
-
-            val enable = !_state.value.shizukuManualPatchingEnabled
-            _state.value = _state.value.copy(shizukuOperationInProgress = true)
-            try {
-                if (enable && _state.value.shizukuStatus != ShizukuStatus.Ready) {
-                    requestShizukuPermission()
-                    return@launch
-                }
-
-                refreshShizukuStatus()
-
-                PrefsConstants.saveShizukuManualPatchingEnabled(app, enable)
-                _state.value = _state.value.copy(shizukuManualPatchingEnabled = enable)
-                if (enable) {
-                    SnackbarManager.showMessage(str(R.string.manual_patching_shizuku_enabled), SnackbarDuration.Long)
-                } else {
-                    SnackbarManager.showMessage(str(R.string.manual_patching_shizuku_disabled), SnackbarDuration.Long)
-                }
-            } finally {
-                _state.value = _state.value.copy(shizukuOperationInProgress = false)
-            }
-        }
-    }
-
     fun onSafGranted(target: SafGrantTarget) {
         var remaining = _state.value.pendingSafGrantTargets.drop(1)
         if (target == SafGrantTarget.SmartCacheRom && pendingSmartCacheRomGrantPaths.isNotEmpty()) {
@@ -704,37 +649,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (pendingProxyStart && remaining.isEmpty()) {
             startProxyInternal(loadSafUri())
         }
-    }
-
-    fun onPpssppShizukuRootModeSelected(usesCustomRoot: Boolean) {
-        val app = getApplication<Application>()
-        pendingPpssppShizukuRootModePrompt = false
-        _state.value = _state.value.copy(showPpssppShizukuRootModePrompt = false)
-
-        if (usesCustomRoot) {
-            PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.CustomRoot)
-            _state.value = _state.value.copy(
-                ppssppShizukuRootModeUnknown = false,
-                needsSafGrant = true,
-                safGrantTarget = SafGrantTarget.Ppsspp,
-                pendingSafGrantTargets = listOf(SafGrantTarget.Ppsspp)
-            )
-            return
-        }
-
-        PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.DefaultPackagePath)
-        _state.value = _state.value.copy(ppssppShizukuRootModeUnknown = false)
-        if (pendingProxyStart) {
-            startProxyInternal(loadSafUri())
-        }
-    }
-
-    fun resetPpssppShizukuLocationChoice() {
-        val app = getApplication<Application>()
-        PrefsConstants.clearPpssppSafUri(app)
-        PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.Unknown)
-        _state.value = _state.value.copy(ppssppShizukuRootModeUnknown = true)
-        SnackbarManager.showMessage(str(R.string.ppsspp_shizuku_root_mode_reset))
     }
 
     fun onSafRejected(target: SafGrantTarget) {
@@ -778,8 +692,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     SafGrantTarget.Ppsspp -> {
                         PrefsConstants.clearPpssppSafUri(app)
-                        PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.Unknown)
-                        _state.value = _state.value.copy(ppssppShizukuRootModeUnknown = true)
                         SnackbarManager.showMessage(str(R.string.smart_cache_requires_ppsspp_access), SnackbarDuration.Indefinite)
                     }
                     SafGrantTarget.AllFilesAccess -> {
@@ -816,12 +728,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         pendingProxyStart = false
-        pendingPpssppShizukuRootModePrompt = false
         _state.value = _state.value.copy(
             pendingSafGrantTargets = emptyList(),
             needsSafGrant = false,
-            safGrantTarget = null,
-            showPpssppShizukuRootModePrompt = false
+            safGrantTarget = null
         )
 
         when (target) {
@@ -839,8 +749,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             SafGrantTarget.Ppsspp -> {
                 PrefsConstants.clearPpssppSafUri(app)
-                PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.Unknown)
-                _state.value = _state.value.copy(ppssppShizukuRootModeUnknown = true)
                 setEmulatorEnabledInternal(Emulator.Ppsspp, false)
                 SnackbarManager.showMessage(str(R.string.proxy_start_aborted_ppsspp_saf_rejected), SnackbarDuration.Indefinite)
             }
@@ -1021,7 +929,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return port
     }
 
-    private fun startProxyInternal(treeUri: Uri? = null) {
+    private fun startProxyInternal(
+        treeUri: Uri? = null,
+        skipAdbPatch: Boolean = false,
+        startNotice: String? = null
+    ) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             if (_state.value.proxyToggleInProgress) return@launch
@@ -1045,42 +957,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
 
-                if (loadManualEmulatorPatchingEnabled()) {
-                    if (loadShizukuManualPatchingEnabled() && emulatorSupport.hasAnyShizukuManagedEnabled) {
-                        if (shouldPromptForPpssppShizukuRootMode(emulatorSupport)) {
-                            pendingPpssppShizukuRootModePrompt = true
-                            _state.value = _state.value.copy(
-                                proxyToggleInProgress = false,
-                                showPpssppShizukuRootModePrompt = true
-                            )
-                            _events.tryEmit(MainUiEvent.PromptPpssppShizukuRootMode)
-                            return@launch
-                        }
+                if (loadWirelessDebuggingEnabled()) {
+                    if (!skipAdbPatch && startAdbPatchIfNeeded(emulatorSupport)) return@launch
 
-                        val shizukuResult = withContext(Dispatchers.IO) {
-                            executeShizukuManualPatch(app, emulatorSupport, "patch")
-                        }
-                        refreshShizukuStatus()
-                        if (shizukuResult.success) {
-                            saveShizukuHardcoreWasEnabled(app, shizukuResult.hardcoreWasEnabled)
-                        }
-                        if (!shizukuResult.success) {
-                            if (shizukuResult.needsPpssppSafGrant) {
-                                PrefsConstants.savePpssppRootMode(app, PrefsConstants.PpssppRootMode.CustomRoot)
-                                PrefsConstants.clearPpssppSafUri(app)
-                                _state.value = _state.value.copy(
-                                    needsSafGrant = true,
-                                    safGrantTarget = SafGrantTarget.Ppsspp,
-                                    pendingSafGrantTargets = listOf(SafGrantTarget.Ppsspp),
-                                    ppssppShizukuRootModeUnknown = false
-                                )
-                                return@launch
-                            }
-
-                            pendingProxyStart = false
-                            SnackbarManager.showError(shizukuResult.message)
-                            return@launch
-                        }
+                    val runtimeFailure = withContext(Dispatchers.IO) {
+                        AdbRuntimeOverrides.patch(app, prefs, emulatorSupport, loadLoginCredentials(db))
+                    }
+                    if (runtimeFailure != null) {
+                        pendingProxyStart = false
+                        SnackbarManager.showError(runtimeFailure.message)
+                        return@launch
                     }
 
                     patchBroadcastEmulators(app, prefs, emulatorSupport)?.let { failure ->
@@ -1099,7 +985,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         pendingSafGrantTargets = emptyList(),
                         authState = AuthState.Unknown
                     )
-                    if (!alreadyRunning) {
+                    if (startNotice != null) {
+                        SnackbarManager.showMessage(
+                            str(R.string.proxy_started_with_notice, startNotice),
+                            SnackbarDuration.Indefinite
+                        )
+                    } else if (!alreadyRunning) {
                         SnackbarManager.showMessage(str(R.string.proxy_started_success))
                     }
                     maybeShowSmartCachePrompt()
@@ -1262,16 +1153,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun maybeShowSmartCachePrompt() {
         val currentState = _state.value
         if (!currentState.proxyRunning) return
-        if (isSmartCacheDisabledForShizuku(currentState)) return
         if (!currentState.smartCachingEnabled) return
         if (currentState.cachedGames.isNotEmpty()) return
         if (!currentState.isOnline) return
         if (!currentState.hasLoginCredentials) return
         _events.tryEmit(MainUiEvent.PromptSmartCacheAfterProxyStart)
     }
-
-    fun isSmartCacheDisabledForShizuku(state: MainUiState = _state.value): Boolean =
-        state.manualEmulatorPatchingEnabled && state.shizukuManualPatchingEnabled
 
     fun stopProxy(treeUri: Uri? = null) {
         val app = getApplication<Application>()
@@ -1281,24 +1168,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(proxyToggleInProgress = true)
 
             try {
-                if (loadManualEmulatorPatchingEnabled()) {
-                    val shizukuEnabled = loadShizukuManualPatchingEnabled()
-                    val shizukuResult = if (shizukuEnabled && loadEmulatorSupport(app).hasAnyShizukuManagedEnabled) {
-                        withContext(Dispatchers.IO) {
-                            executeShizukuManualPatch(
-                                context = app,
-                                support = loadEmulatorSupport(app),
-                                action = "revert",
-                                restoreHardcore = loadShizukuHardcoreWasEnabled(app)
-                            )
-                        }.also {
-                            refreshShizukuStatus()
-                            if (it.success) clearShizukuHardcoreWasEnabled(app)
-                        }
-                    } else {
-                        null
-                    }
+                if (loadWirelessDebuggingEnabled()) {
                     val prefs = app.getSharedPreferences(PrefsConstants.PREFS_NAME, Context.MODE_PRIVATE)
+                    val runtimeFailure = withContext(Dispatchers.IO) { AdbRuntimeOverrides.revert(app, prefs) }
                     val broadcastResults = revertBroadcastEmulators(app, prefs)
                     val failedBroadcastRevert = broadcastResults.values.firstOrNull { !it.success }
 
@@ -1310,12 +1182,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         safGrantTarget = null,
                         cfgCopyBackPath = null
                     )
-                    if ((shizukuResult == null || shizukuResult.success) && failedBroadcastRevert == null) {
+                    if (runtimeFailure == null && failedBroadcastRevert == null) {
                         SnackbarManager.showMessage(str(R.string.proxy_stopped_success))
-                    } else if (failedBroadcastRevert != null) {
-                        SnackbarManager.showError(failedBroadcastRevert.message)
                     } else {
-                        SnackbarManager.showError(shizukuResult?.message ?: "Failed to stop proxy.")
+                        SnackbarManager.showError(failedBroadcastRevert?.message ?: runtimeFailure?.message.orEmpty())
                     }
                     return@launch
                 }
@@ -1433,7 +1303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkCfgPatched(treeUri: Uri? = null) {
         val app = getApplication<Application>()
         viewModelScope.launch {
-            if (loadManualEmulatorPatchingEnabled()) {
+            if (loadWirelessDebuggingEnabled()) {
                 _state.value = _state.value.copy(cfgIsPatched = null)
                 return@launch
             }
@@ -1595,7 +1465,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             PrefsConstants.clearPermissions(app)
-            pendingPpssppShizukuRootModePrompt = false
 
             _state.value = _state.value.clearedPermissions()
 
@@ -2202,33 +2071,109 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(appUpdateCheckEnabled = true)
     }
 
-    fun setManualEmulatorPatchingEnabled(enabled: Boolean) {
+    fun setWirelessDebuggingEnabled(enabled: Boolean) {
         val app = getApplication<Application>()
+        if (enabled == loadWirelessDebuggingEnabled() || AdbSetupService.isRunning()) return
 
-        if (enabled && !state.value.hasLoginCredentials) {
-            _events.tryEmit(MainUiEvent.PromptManualCredentials)
+        if (enabled) {
+            if (!state.value.hasLoginCredentials) {
+                _events.tryEmit(MainUiEvent.PromptManualCredentials)
+                return
+            }
+            enableWirelessDebugging()
             return
         }
 
-        PrefsConstants.saveManualEmulatorPatchingEnabled(app, enabled)
+        if (_state.value.proxyRunning) {
+            SnackbarManager.showError(str(R.string.adb_setup_stop_proxy_first))
+            return
+        }
+        if (AdbPatchStore.loadAll(app).isEmpty()) {
+            PrefsConstants.saveWirelessDebuggingPatchingEnabled(app, false)
+            _state.value = _state.value.copy(wirelessDebuggingEnabled = false)
+            checkCfgPatched(treeUri = loadSafUri())
+            return
+        }
+        if (!notificationsAllowed()) return
+        AdbSetupService.revert(app)
+        if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
+    }
+
+    private fun enableWirelessDebugging() {
+        AdbPatchStore.clearSkipped(getApplication())
+        PrefsConstants.saveWirelessDebuggingPatchingEnabled(getApplication(), true)
         _state.value = _state.value.copy(
-            manualEmulatorPatchingEnabled = enabled,
+            wirelessDebuggingEnabled = true,
             needsSafGrant = false,
             safGrantTarget = null,
             pendingSafGrantTargets = emptyList(),
             cfgCopyBackPath = null,
-            cfgIsPatched = if (enabled) null else _state.value.cfgIsPatched,
-            shizukuManualPatchingEnabled = if (enabled) _state.value.shizukuManualPatchingEnabled else false,
-            showPpssppShizukuRootModePrompt = false,
-            ppssppShizukuRootModeUnknown = if (enabled) loadPpssppRootMode() == PrefsConstants.PpssppRootMode.Unknown else _state.value.ppssppShizukuRootModeUnknown
+            cfgIsPatched = null
         )
-        if (!enabled) {
-            PrefsConstants.saveShizukuManualPatchingEnabled(app, false)
-            pendingPpssppShizukuRootModePrompt = false
+    }
+
+    private fun notificationsAllowed(): Boolean {
+        val app = getApplication<Application>()
+        if (app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) return true
+        SnackbarManager.showError(str(R.string.adb_setup_notifications_needed))
+        return false
+    }
+
+    private fun startAdbPatchIfNeeded(emulatorSupport: EmulatorSupport): Boolean {
+        val app = getApplication<Application>()
+        val missing = AdbEmulators.missing(app, emulatorSupport)
+        val skipped = AdbEmulators.skipped(app, emulatorSupport)
+        val retrySkipped = skipped.isNotEmpty() && AdbSetupService.isWirelessDebuggingOn(app)
+        if (missing.isEmpty() && !retrySkipped) return false
+        pendingProxyStart = false
+        if (!notificationsAllowed()) return true
+        pendingAdbProxyStart = true
+        AdbSetupService.patch(app, missing + skipped)
+        if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
+        return true
+    }
+
+    private fun observeAdbSetup() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            AdbSetupService.status.collect { status ->
+                _state.value = _state.value.copy(
+                    adbSetupWorking = status is AdbSetupStatus.Working,
+                    wirelessDebuggingEnabled = loadWirelessDebuggingEnabled()
+                )
+                if (status !is AdbSetupStatus.Finished || status === lastHandledAdbStatus) return@collect
+                lastHandledAdbStatus = status
+                if (!status.success) SnackbarManager.showError(status.message)
+                if (status.operation == AdbSetupOperation.Revert && status.success) {
+                    checkCfgPatched(treeUri = loadSafUri())
+                }
+                if (status.operation != AdbSetupOperation.Patch) return@collect
+                if (status.needsPpssppFolder) _events.tryEmit(MainUiEvent.ChooseAdbPpssppFolder)
+                if (pendingAdbProxyStart) {
+                    pendingAdbProxyStart = false
+                    if (status.success && !ProxyService.isRunning(app)) {
+                        pendingProxyStart = true
+                        startProxyInternal(skipAdbPatch = true, startNotice = status.notice)
+                        return@collect
+                    }
+                }
+                if (status.success && !status.needsPpssppFolder) SnackbarManager.showMessage(status.message)
+            }
         }
-        if (!enabled) {
-            checkCfgPatched(treeUri = loadSafUri())
+    }
+
+    fun onAdbPpssppFolderPicked(uri: Uri?) {
+        val app = getApplication<Application>()
+        if (uri == null) return
+        val paths = adbStoragePathFromTreeUri(uri)?.let(::ppssppIniPathsForFolder).orEmpty()
+        if (paths.isEmpty()) {
+            SnackbarManager.showError(str(R.string.adb_setup_ppsspp_folder_invalid))
+            _events.tryEmit(MainUiEvent.ChooseAdbPpssppFolder)
+            return
         }
+        AdbPatchStore.savePpssppFolderPaths(app, paths)
+        if (AdbSetupService.isRunning() || !notificationsAllowed()) return
+        AdbSetupService.patch(app, listOf(Emulator.Ppsspp))
     }
 
     fun saveManualLoginCredentials(username: String, password: String) {
@@ -2272,9 +2217,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
 
-            PrefsConstants.saveManualEmulatorPatchingEnabled(app, true)
+            enableWirelessDebugging()
             _state.value = _state.value.copy(
-                manualEmulatorPatchingEnabled = true,
                 hasLoginCredentials = true,
                 needsSafGrant = false,
                 safGrantTarget = null,
@@ -2459,11 +2403,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadShowLockedAchievementsEnabled(): Boolean =
         PrefsConstants.loadShowLockedAchievementsEnabled(getApplication())
 
-    private fun loadManualEmulatorPatchingEnabled(): Boolean =
-        PrefsConstants.loadManualEmulatorPatchingEnabled(getApplication())
-
-    private fun loadShizukuManualPatchingEnabled(): Boolean =
-        PrefsConstants.loadShizukuManualPatchingEnabled(getApplication())
+    private fun loadWirelessDebuggingEnabled(): Boolean =
+        PrefsConstants.loadWirelessDebuggingPatchingEnabled(getApplication())
 
     private fun loadSafUri(): Uri? =
         PrefsConstants.loadSafUri(getApplication())
@@ -2473,21 +2414,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPpssppSafUri(): Uri? =
         PrefsConstants.loadPpssppSafUri(getApplication())
-
-    private fun loadPpssppRootMode(): PrefsConstants.PpssppRootMode =
-        PrefsConstants.loadPpssppRootMode(getApplication())
-
-    private fun shouldPromptForPpssppShizukuRootMode(emulatorSupport: EmulatorSupport): Boolean {
-        if (!emulatorSupport.isEnabled(Emulator.Ppsspp)) {
-            return false
-        }
-
-        if (pendingPpssppShizukuRootModePrompt) {
-            return false
-        }
-
-        return loadPpssppRootMode() == PrefsConstants.PpssppRootMode.Unknown
-    }
 
     internal fun consumePendingSmartCacheRomGrantPath(): String? =
         pendingSmartCacheRomGrantPaths.firstOrNull()

@@ -1,8 +1,10 @@
 package com.raofflineproxy.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.raofflineproxy.adb.AdbSetupDialogs
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,7 +46,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import rikka.shizuku.Shizuku
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -67,15 +68,6 @@ class MainActivity : AppCompatActivity() {
     private var smartCachePromptPending = false
     private var attemptedGenericAllFilesAccess = false
     private var pendingQuit = false
-    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-        if (requestCode != SHIZUKU_PERMISSION_REQUEST_CODE) return@OnRequestPermissionResultListener
-        if (grantResult == PackageManager.PERMISSION_GRANTED) {
-            viewModel.onShizukuPermissionGranted()
-        } else {
-            viewModel.refreshShizukuStatus()
-            SnackbarManager.showError(getString(R.string.manual_patching_shizuku_permission_denied_message))
-        }
-    }
 
     // Emulator packages still to ask for library-sharing consent, one prompt at a time: each
     // emulator owns its own grant, and stacking dialogs from several apps at once is hostile.
@@ -143,6 +135,10 @@ class MainActivity : AppCompatActivity() {
         viewModel.onSafGranted(SafGrantTarget.Dolphin)
     }
 
+    private val adbPpssppFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        viewModel.onAdbPpssppFolderPicked(uri)
+    }
+
     private val ppssppSafLauncher = registerForActivityResult(OpenPpssppRootTree()) { uri ->
         if (uri == null) {
             viewModel.onSafRejected(SafGrantTarget.Ppsspp)
@@ -156,7 +152,6 @@ class MainActivity : AppCompatActivity() {
             showInvalidPpssppFolderDialog()
             return@registerForActivityResult
         }
-        PrefsConstants.savePpssppRootMode(this, PrefsConstants.PpssppRootMode.CustomRoot)
         PrefsConstants.savePpssppSafUri(this, uri)
         viewModel.onSafGranted(SafGrantTarget.Ppsspp)
     }
@@ -271,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                     proxyToggleInProgress = state.proxyToggleInProgress,
                     needsSafGrant = state.needsSafGrant,
                     hasEnabledEmulator = state.canStartWithoutEmulator,
-                    canStartProxy = !state.manualEmulatorPatchingEnabled || state.shizukuManualPatchingEnabled || !state.hasShizukuManagedEnabledEmulator
+                    adbSetupWorking = state.adbSetupWorking
                 )
                 updateAppUpdateMenuItem(state.availableAppUpdate)
                 updateNavBadge(navView, R.id.nav_cached_games, state.cachedGames.size)
@@ -317,22 +312,24 @@ class MainActivity : AppCompatActivity() {
                     MainUiEvent.PromptManualCredentials -> showManualCredentialsDialog()
                     MainUiEvent.PromptCredentialsForCaching -> showCredentialsForCachingDialog()
                     MainUiEvent.PromptLoginChoice -> showLoginChoiceDialog()
-                    MainUiEvent.PromptPpssppShizukuRootMode -> showPpssppShizukuRootModeDialog()
-                    MainUiEvent.OpenShizukuGuide -> openUrl(getString(R.string.manual_patching_shizuku_guide_url))
-                    MainUiEvent.RequestShizukuPermission -> Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
+                    MainUiEvent.ShowWirelessDebuggingInstructions -> AdbSetupDialogs.showInstructions(this@MainActivity)
+                    MainUiEvent.ChooseAdbPpssppFolder -> AdbSetupDialogs.showPpssppFolderPrompt(this@MainActivity) {
+                        try {
+                            adbPpssppFolderLauncher.launch(null)
+                        } catch (_: ActivityNotFoundException) {
+                            SnackbarManager.showError(getString(R.string.adb_setup_ppsspp_folder_invalid))
+                        }
+                    }
                     is MainUiEvent.ShowAppUpdate -> showAppUpdateDialog(event.update)
                     is MainUiEvent.RequestCompanionLibraryConsent ->
                         requestCompanionLibraryConsent(event.packages)
                 }
             }
         }
-
-        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
     }
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshShizukuStatus()
         viewModel.refreshSupportPrompt()
         if (viewModel.state.value.proxyRunning) {
             viewModel.validateToken()
@@ -340,7 +337,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         supportFragmentManager.removeOnBackStackChangedListener(backStackListener)
         super.onDestroy()
     }
@@ -362,7 +358,7 @@ class MainActivity : AppCompatActivity() {
             proxyToggleInProgress = state.proxyToggleInProgress,
             needsSafGrant = state.needsSafGrant,
             hasEnabledEmulator = state.canStartWithoutEmulator,
-            canStartProxy = !state.manualEmulatorPatchingEnabled || state.shizukuManualPatchingEnabled || !state.hasShizukuManagedEnabledEmulator
+            adbSetupWorking = state.adbSetupWorking
         )
         updateAppUpdateMenuItem(state.availableAppUpdate)
         return true
@@ -402,7 +398,6 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_pending_awards -> PendingAwardsFragment()
             R.id.nav_awards_history -> AwardsHistoryFragment()
             R.id.nav_settings -> SettingsFragment()
-            R.id.nav_manual_emulator_setup -> ManualEmulatorSetupFragment()
             R.id.nav_version -> return
             R.id.nav_quit -> {
                 quitApp()
@@ -437,7 +432,6 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_pending_awards -> getString(R.string.title_pending_awards)
             R.id.nav_awards_history -> getString(R.string.title_awards_history)
             R.id.nav_settings -> getString(R.string.title_settings)
-            R.id.nav_manual_emulator_setup -> getString(R.string.title_manual_emulator_setup)
             else -> getString(R.string.app_name)
         }
         supportActionBar?.title = title
@@ -450,7 +444,6 @@ class MainActivity : AppCompatActivity() {
         is PendingAwardsFragment -> R.id.nav_pending_awards
         is AwardsHistoryFragment -> R.id.nav_awards_history
         is SettingsFragment -> R.id.nav_settings
-        is ManualEmulatorSetupFragment -> R.id.nav_manual_emulator_setup
         else -> null
     }
 
@@ -468,7 +461,7 @@ class MainActivity : AppCompatActivity() {
         proxyToggleInProgress: Boolean,
         needsSafGrant: Boolean,
         hasEnabledEmulator: Boolean,
-        canStartProxy: Boolean
+        adbSetupWorking: Boolean
     ) {
         val item = proxyMenuItem ?: return
         val actionView = item.actionView ?: return
@@ -480,7 +473,7 @@ class MainActivity : AppCompatActivity() {
         }
         label.text = if (proxyRunning) getString(R.string.proxy_stop) else getString(R.string.proxy_start)
         actionView.tooltipText = tooltipText
-        val canToggle = !proxyToggleInProgress && !needsSafGrant && (proxyRunning || (hasEnabledEmulator && canStartProxy))
+        val canToggle = !proxyToggleInProgress && !needsSafGrant && !adbSetupWorking && (proxyRunning || hasEnabledEmulator)
         actionView.isEnabled = canToggle
         actionView.alpha = if (canToggle) 1f else 0.45f
     }
@@ -576,21 +569,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showPpssppShizukuRootModeDialog() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.ppsspp_shizuku_root_mode_title)
-            .setMessage(R.string.ppsspp_shizuku_root_mode_message)
-            .setPositiveButton(R.string.ppsspp_shizuku_root_mode_custom) { _, _ ->
-                viewModel.onPpssppShizukuRootModeSelected(true)
-            }
-            .setNegativeButton(R.string.ppsspp_shizuku_root_mode_default) { _, _ ->
-                viewModel.onPpssppShizukuRootModeSelected(false)
-            }
-            .create()
-            .also { it.setCanceledOnTouchOutside(false) }
-            .show()
-    }
-
     private fun launchAllFilesAccessSettings() {
         attemptedGenericAllFilesAccess = false
         val appSpecificIntent = createAppSpecificAllFilesAccessIntent()
@@ -659,9 +637,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.manual_credentials_dialog_title)
             .setView(dialogView)
             .setPositiveButton(R.string.manual_credentials_save, null)
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                viewModel.setManualEmulatorPatchingEnabled(false)
-            }
+            .setNegativeButton(android.R.string.cancel, null)
             .create()
 
         dialog.setOnShowListener {

@@ -52,9 +52,8 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val tokenWarning = view.findViewById<TextView>(R.id.tv_token_warning)
         val manualSetupWarning = view.findViewById<TextView>(R.id.tv_manual_setup_warning)
-        val shizukuInfo = view.findViewById<TextView>(R.id.tv_shizuku_info)
         val btnStartProxy = view.findViewById<MaterialButton>(R.id.btn_start_proxy)
-        val btnManualEmulatorSetup = view.findViewById<MaterialButton>(R.id.btn_manual_emulator_setup)
+        val btnWirelessDebuggingSetup = view.findViewById<MaterialButton>(R.id.btn_wireless_debugging_setup)
         val btnGoToCachedGames = view.findViewById<MaterialButton>(R.id.btn_go_to_cached_games)
         val btnSupportDevelopment = view.findViewById<Button>(R.id.btn_support_development)
         val homeDescription = view.findViewById<TextView>(R.id.tv_home_description)
@@ -99,8 +98,8 @@ class HomeFragment : Fragment() {
             }
         }
 
-        btnManualEmulatorSetup.setOnClickListener {
-            (activity as? MainActivity)?.navigateTo(R.id.nav_manual_emulator_setup)
+        btnWirelessDebuggingSetup.setOnClickListener {
+            (activity as? MainActivity)?.navigateTo(R.id.nav_settings)
         }
 
         btnGoToCachedGames.setOnClickListener {
@@ -134,31 +133,22 @@ class HomeFragment : Fragment() {
                 val noEmulatorInstalled = installedCount == 0 && !state.emulators.argosyInstalled &&
                     !state.emulators.hostPullingAppInstalled
                 val onlyOneInstalled = installedCount == 1
-                val hasManualSetupManagedEmulator = Emulator.SHIZUKU_MANAGED.any { state.emulators.isInstalled(it) }
-                val proxyStartPending = state.proxyToggleInProgress || state.needsSafGrant
-                val shouldRecommendManualSetup = hasManualSetupManagedEmulator &&
-                    !state.manualEmulatorPatchingEnabled &&
-                    shouldRecommendManualSetupForDevice()
-                val manualSetupNeedsShizuku = state.manualEmulatorPatchingEnabled &&
-                    hasManualSetupManagedEmulator &&
-                    !state.shizukuManualPatchingEnabled
-                val shouldShowManualSetupButton = !state.proxyRunning &&
-                    (shouldRecommendManualSetup || manualSetupNeedsShizuku)
+                val hasConfigManagedEmulator = Emulator.CONFIG_MANAGED.any { state.emulators.isInstalled(it) }
+                val proxyStartPending = state.proxyToggleInProgress || state.needsSafGrant || state.adbSetupWorking
+                val shouldRecommendWirelessDebugging = hasConfigManagedEmulator &&
+                    !state.wirelessDebuggingEnabled &&
+                    shouldRecommendWirelessDebuggingForDevice()
                 tokenWarning.text = getString(R.string.home_no_emulator_warning)
                 tokenWarning.visibility = if (noEmulatorInstalled) View.VISIBLE else View.GONE
                 manualSetupWarning.text = getString(R.string.home_manual_setup_warning, androidVersionLabel())
-                manualSetupWarning.visibility = if (shouldRecommendManualSetup) View.VISIBLE else View.GONE
-                shizukuInfo.visibility = if (state.manualEmulatorPatchingEnabled && state.shizukuManualPatchingEnabled) {
-                    View.VISIBLE
-                } else {
-                    View.GONE
-                }
+                manualSetupWarning.visibility = if (shouldRecommendWirelessDebugging) View.VISIBLE else View.GONE
 
-                btnStartProxy.visibility = if (shouldShowManualSetupButton) View.GONE else View.VISIBLE
+                btnStartProxy.visibility = View.VISIBLE
                 btnStartProxy.text = getString(if (state.proxyRunning) R.string.proxy_stop else R.string.proxy_start)
                 btnStartProxy.isEnabled = if (state.proxyRunning) !proxyStartPending else !proxyStartPending && state.canStartWithoutEmulator
                 btnStartProxy.alpha = if (proxyStartPending) 0.45f else 1f
-                btnManualEmulatorSetup.visibility = if (shouldShowManualSetupButton) View.VISIBLE else View.GONE
+                btnWirelessDebuggingSetup.visibility =
+                    if (shouldRecommendWirelessDebugging && !state.proxyRunning) View.VISIBLE else View.GONE
                 btnGoToCachedGames.visibility = if (state.proxyRunning) View.VISIBLE else View.GONE
                 // Only makes sense once the user is actually logged into RA — that's also the
                 // data a monthly donation needs to tie itself to their account.
@@ -299,7 +289,7 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun shouldRecommendManualSetupForDevice(): Boolean {
+    private fun shouldRecommendWirelessDebuggingForDevice(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             return true
         }

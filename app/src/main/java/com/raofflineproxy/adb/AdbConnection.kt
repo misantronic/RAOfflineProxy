@@ -1,0 +1,188 @@
+package com.raofflineproxy.adb
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import android.util.Log
+import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import io.github.muntashirakon.adb.AdbStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.security.PrivateKey
+import java.security.cert.Certificate
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "RAProxy/Adb"
+private const val DEVICE_NAME = "RAOfflineProxy"
+
+internal fun adbKeyDirectory(context: Context): File = File(context.noBackupFilesDir, "adb")
+
+internal class AppAdbConnectionManager(private val keys: AdbKeyMaterial) : AbsAdbConnectionManager() {
+    init {
+        api = Build.VERSION.SDK_INT
+        setTimeout(10, TimeUnit.SECONDS)
+        isThrowOnUnauthorised = true
+    }
+
+    override fun getPrivateKey(): PrivateKey = keys.privateKey
+
+    override fun getCertificate(): Certificate = keys.certificate
+
+    override fun getDeviceName(): String = DEVICE_NAME
+}
+
+internal class AdbConnectionShell(private val manager: AbsAdbConnectionManager) : RestrictedAdbShell {
+    override fun run(command: AdbFileCommand, stdin: ByteArray?): ShellResult {
+        manager.openStream(AdbShellProtocol.destination(command.render())).use { stream ->
+            val output = stream.openOutputStream()
+            AdbShellProtocol.stdinPackets(stdin ?: ByteArray(0)).forEach { output.write(it) }
+            output.flush()
+            val result = AdbShellProtocol.readResult(BufferFirstInputStream(stream), MAX_CFG_BYTES + 64 * 1024)
+            Log.d(TAG, "shell ${command::class.simpleName} exit=${result.exitCode}")
+            return result
+        }
+    }
+}
+
+private class BufferFirstInputStream(private val stream: AdbStream) : InputStream() {
+    override fun read(): Int {
+        val one = ByteArray(1)
+        return if (read(one, 0, 1) <= 0) -1 else one[0].toInt() and 0xFF
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int =
+        try {
+            stream.read(b, off, len)
+        } catch (_: IOException) {
+            -1
+        }
+}
+
+internal data class AdbEndpoint(val host: String, val port: Int)
+
+internal const val LOOPBACK_HOST = "127.0.0.1"
+
+internal fun parseAdbPort(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+
+internal fun readAdbTlsPortProperty(): Int? = runCatching {
+    val process = ProcessBuilder("getprop", "service.adb.tls.port").redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    process.waitFor(2, TimeUnit.SECONDS)
+    parseAdbPort(output)
+}.getOrNull()
+
+private fun isLocalAddress(address: InetAddress): Boolean =
+    address.isLoopbackAddress || runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .flatMap { it.inetAddresses.toList() }
+            .any { it.address.contentEquals(address.address) }
+    }.getOrDefault(false)
+
+internal class AdbServiceDiscovery(context: Context, private val serviceType: String) {
+    private val nsd = context.applicationContext.getSystemService(NsdManager::class.java)
+    private val endpointFlow = MutableStateFlow<AdbEndpoint?>(null)
+    val endpoint: StateFlow<AdbEndpoint?> = endpointFlow
+    private val endpointsFlow = MutableStateFlow<List<AdbEndpoint>>(emptyList())
+    val endpoints: StateFlow<List<AdbEndpoint>> = endpointsFlow
+    private val resolved = LinkedHashMap<Pair<String, AdbEndpoint>, AdbEndpoint>()
+    private val pending = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
+    private var running = false
+
+    private val discoveryListener = object : NsdManager.DiscoveryListener {
+        override fun onDiscoveryStarted(type: String) = Unit
+        override fun onDiscoveryStopped(type: String) = Unit
+        override fun onStartDiscoveryFailed(type: String, errorCode: Int) {
+            Log.w(TAG, "mdns $serviceType start failed code=$errorCode")
+        }
+        override fun onStopDiscoveryFailed(type: String, errorCode: Int) = Unit
+        override fun onServiceFound(info: NsdServiceInfo) = enqueue(info)
+        override fun onServiceLost(info: NsdServiceInfo) {
+            synchronized(this@AdbServiceDiscovery) {
+                if (!resolved.keys.removeAll { it.first == info.serviceName }) return
+                publish()
+            }
+            Log.i(TAG, "mdns $serviceType lost")
+        }
+    }
+
+    fun start() {
+        synchronized(this) {
+            if (running) return
+            running = true
+        }
+        nsd.discoverServices("_$serviceType._tcp", NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+    }
+
+    fun stop() {
+        synchronized(this) {
+            if (!running) return
+            running = false
+            pending.clear()
+        }
+        runCatching { nsd.stopServiceDiscovery(discoveryListener) }
+    }
+
+    private fun enqueue(info: NsdServiceInfo) {
+        synchronized(this) {
+            if (!running) return
+            pending.addLast(info)
+            if (resolving) return
+            resolving = true
+        }
+        resolveNext()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveNext() {
+        val next = synchronized(this) {
+            pending.removeFirstOrNull().also { if (it == null) resolving = false }
+        } ?: return
+        nsd.resolveService(next, object : NsdManager.ResolveListener {
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                Log.w(TAG, "mdns $serviceType resolve failed code=$errorCode")
+                resolveNext()
+            }
+
+            override fun onServiceResolved(info: NsdServiceInfo) {
+                accept(info)
+                resolveNext()
+            }
+        })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun accept(info: NsdServiceInfo) {
+        val address = info.host
+        val local = address != null && isLocalAddress(address)
+        Log.i(TAG, "mdns $serviceType resolved port=${info.port} ipv6=${address is Inet6Address} local=$local")
+        if (address == null || !local || info.port <= 0) return
+        val host = if (address is Inet4Address) address.hostAddress ?: LOOPBACK_HOST else LOOPBACK_HOST
+        synchronized(this) {
+            if (!running) return
+            val endpoint = AdbEndpoint(host, info.port)
+            resolved.remove(info.serviceName to endpoint)
+            resolved[info.serviceName to endpoint] = endpoint
+            publish()
+        }
+    }
+
+    private fun publish() {
+        val newestFirst = resolved.values.reversed().distinct()
+        endpointsFlow.value = newestFirst
+        endpointFlow.value = newestFirst.firstOrNull()
+    }
+
+    companion object {
+        const val PAIRING = "adb-tls-pairing"
+        const val CONNECT = "adb-tls-connect"
+    }
+}
