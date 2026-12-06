@@ -91,6 +91,7 @@ For PPSSPP, the app prefers a package-targeted broadcast override when the insta
 - It sends the RetroAchievements host override directly to the installed PPSSPP package when broadcast support is available
 - Otherwise, it patches `PSP/SYSTEM/ppsspp.ini` through the granted PPSSPP storage root
 - The PPSSPP folder grant must resolve to a tree containing `PSP/SYSTEM/ppsspp.ini`
+- If RAOfflineProxy has **All files access** and no folder was chosen yet, it first searches internal storage and SD cards for `PSP/SYSTEM/ppsspp.ini` and remembers the file. This only works when PPSSPP uses a folder outside `Android/data`. If it finds no file or more than one, it asks you to choose the folder as usual
 - The emulator should still be fully closed before patching so the new override or config is picked up cleanly on next launch
 
 == Other Emulators
