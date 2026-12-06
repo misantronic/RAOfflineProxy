@@ -49,7 +49,6 @@ data class EmulatorSupport(
     val installedCount: Int = installed.size
     val hasAnyEnabled: Boolean = enabled.isNotEmpty()
     val canStartProxy: Boolean = hasAnyEnabled || argosyInstalled || hostPullingAppInstalled
-    val hasAnyShizukuManagedEnabled: Boolean = enabled.any { it in Emulator.SHIZUKU_MANAGED }
 
     fun isInstalled(emulator: Emulator): Boolean = emulator in installed
 

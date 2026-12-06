@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import com.raofflineproxy.PrefsConstants
+import com.raofflineproxy.adb.AdbEmulators
+import com.raofflineproxy.adb.AdbRuntimeOverrides
 import com.raofflineproxy.isLoopbackPortAvailable
 import com.raofflineproxy.data.AppDatabase
 import com.raofflineproxy.proxy.loadLoginCredentials
@@ -14,19 +16,15 @@ import com.raofflineproxy.ui.Emulator
 import com.raofflineproxy.ui.EmulatorSupport
 import com.raofflineproxy.ui.broadcastDisabledResult
 import com.raofflineproxy.ui.broadcastNotPatchedResult
-import com.raofflineproxy.ui.clearShizukuHardcoreWasEnabled
 import com.raofflineproxy.ui.configDisabledResult
 import com.raofflineproxy.ui.configNotPatchedResult
-import com.raofflineproxy.ui.executeShizukuManualPatch
 import com.raofflineproxy.ui.loadConfigSafUri
 import com.raofflineproxy.ui.loadEmulatorSupport
-import com.raofflineproxy.ui.loadShizukuHardcoreWasEnabled
 import com.raofflineproxy.ui.patchBroadcastCfg
 import com.raofflineproxy.ui.patchConfigCfg
 import com.raofflineproxy.ui.requireConfigOverride
 import com.raofflineproxy.ui.revertBroadcastCfg
 import com.raofflineproxy.ui.revertConfigCfg
-import com.raofflineproxy.ui.saveShizukuHardcoreWasEnabled
 import kotlinx.coroutines.runBlocking
 
 private const val TAG = "RAProxy/HeadlessProxy"
@@ -43,64 +41,33 @@ internal object HeadlessProxy {
         if (!isLoopbackPortAvailable(PrefsConstants.loadProxyPort(context))) return HeadlessStartResult.PortUnavailable
 
         val prefs = context.getSharedPreferences(PrefsConstants.PREFS_NAME, Context.MODE_PRIVATE)
-        val started = if (PrefsConstants.loadManualEmulatorPatchingEnabled(context)) {
-            startWithManualPatching(context, prefs, emulatorSupport)
+        val started = if (PrefsConstants.loadWirelessDebuggingPatchingEnabled(context)) {
+            startWithWirelessDebugging(context, prefs, emulatorSupport)
         } else {
             startWithAutomaticPatching(context, prefs, emulatorSupport)
         }
         return if (started) HeadlessStartResult.Started else HeadlessStartResult.PatchFailed
     }
 
-    /** Stopping the service reverts what it patched in onDestroy. Shizuku patches aren't tracked
-     *  per run, so they're reverted here first, as the UI does. */
+    /** Stopping the service reverts what it patched in onDestroy. */
     fun stop(context: Context) {
-        revertShizukuManualPatch(context)
         val wasRunning = ProxyService.isRunning(context)
         ProxyService.stop(context)
         if (!wasRunning) revertPatchedEmulatorConfigs(context)
     }
 
-    private fun usesShizukuManualPatching(context: Context, emulatorSupport: EmulatorSupport): Boolean =
-        PrefsConstants.loadManualEmulatorPatchingEnabled(context) &&
-            PrefsConstants.loadShizukuManualPatchingEnabled(context) &&
-            emulatorSupport.hasAnyShizukuManagedEnabled
-
-    private fun revertShizukuManualPatch(context: Context) {
-        val emulatorSupport = loadEmulatorSupport(context)
-        if (!usesShizukuManualPatching(context, emulatorSupport)) return
-        val result = runBlocking {
-            executeShizukuManualPatch(
-                context = context,
-                support = emulatorSupport,
-                action = "revert",
-                restoreHardcore = loadShizukuHardcoreWasEnabled(context)
-            )
-        }
-        if (result.success) {
-            clearShizukuHardcoreWasEnabled(context)
-        } else {
-            Log.w(TAG, "Shizuku revert failed: ${result.message}")
-        }
-    }
-
-    private fun startWithManualPatching(
+    private fun startWithWirelessDebugging(
         context: Context,
         prefs: SharedPreferences,
         emulatorSupport: EmulatorSupport
     ): Boolean {
-        val shizukuResult = if (usesShizukuManualPatching(context, emulatorSupport)) {
-            runBlocking {
-                executeShizukuManualPatch(context, emulatorSupport, "patch")
-            }.also {
-                if (it.success) saveShizukuHardcoreWasEnabled(context, it.hardcoreWasEnabled)
-            }
-        } else {
-            null
-        }
-
+        val missing = AdbEmulators.missing(context, emulatorSupport)
+        if (missing.isNotEmpty()) Log.w(TAG, "wireless debugging setup missing for ${missing.map { it.prefsId }}")
+        val credentials = runBlocking { loadLoginCredentials(AppDatabase.getInstance(context)) }
+        val runtimeFailure = AdbRuntimeOverrides.patch(context, prefs, emulatorSupport, credentials)
         val broadcastResults = patchBroadcastEmulators(context, prefs, emulatorSupport)
 
-        if ((shizukuResult == null || shizukuResult.success) && broadcastResults.values.all { it.success }) {
+        if (runtimeFailure == null && broadcastResults.values.all { it.success }) {
             ProxyService.start(context)
             return true
         }
@@ -114,7 +81,7 @@ internal object HeadlessProxy {
     ): Boolean {
         prefs.edit { remove(PrefsConstants.KEY_SKIP_NEXT_CFG_REVERT) }
 
-        val configResults = Emulator.SHIZUKU_MANAGED.associateWith { emulator ->
+        val configResults = Emulator.CONFIG_MANAGED.associateWith { emulator ->
             patchConfigAndPersist(context, prefs, emulator, emulatorSupport.isEnabled(emulator))
         }
         val broadcastResults = patchBroadcastEmulators(context, prefs, emulatorSupport)
@@ -228,7 +195,7 @@ internal fun revertPatchedEmulatorConfigs(context: Context) {
         return
     }
 
-    val configResults = Emulator.SHIZUKU_MANAGED.associateWith { emulator ->
+    val configResults = Emulator.CONFIG_MANAGED.associateWith { emulator ->
         val config = requireConfigOverride(emulator)
         if (prefs.getBoolean(emulator.patchedThisRunPrefsKey, false)) {
             revertConfigCfg(

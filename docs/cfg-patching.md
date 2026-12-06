@@ -57,6 +57,8 @@ Each supported emulator is patched and reverted independently depending on which
 
 Patching and reverting happen **automatically** when you start and stop the proxy: there is no separate setup step. For the patched settings to be picked up reliably, fully close the emulator before starting or stopping the proxy, then relaunch it afterward.
 
+If Android does not let RAOfflineProxy open the emulator folders on your device, use the [Wireless Debugging Setup](/wireless-debugging) instead.
+
 ## Automatic Patching (Start Proxy)
 
 When you press **Start proxy** in the action bar, the app imports credentials from each enabled supported emulator, patches the emulator config, then starts the proxy service. If no login can be imported (no supported emulator enabled, or its config has no login), the app offers to log in with your RetroAchievements username and password, or to start without one. Do this only while the emulator is fully closed.
@@ -89,6 +91,7 @@ For PPSSPP, the app prefers a package-targeted broadcast override when the insta
 - It sends the RetroAchievements host override directly to the installed PPSSPP package when broadcast support is available
 - Otherwise, it patches `PSP/SYSTEM/ppsspp.ini` through the granted PPSSPP storage root
 - The PPSSPP folder grant must resolve to a tree containing `PSP/SYSTEM/ppsspp.ini`
+- If RAOfflineProxy has **All files access** and no folder was chosen yet, it first searches internal storage and SD cards for `PSP/SYSTEM/ppsspp.ini` and remembers the file. This only works when PPSSPP uses a folder outside `Android/data`. If it finds no file or more than one, it asks you to choose the folder as usual
 - The emulator should still be fully closed before patching so the new override or config is picked up cleanly on next launch
 
 == Other Emulators

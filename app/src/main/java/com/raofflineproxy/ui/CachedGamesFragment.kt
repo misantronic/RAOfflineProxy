@@ -158,8 +158,7 @@ class CachedGamesFragment : Fragment() {
                 )
                 val actionsEnabled = state.isOnline
                     && !state.scanInProgress
-                val showSmartCache = !viewModel.isSmartCacheDisabledForShizuku(state)
-                val smartCacheEnabled = actionsEnabled && showSmartCache
+                val smartCacheEnabled = actionsEnabled
                 val scanEnabled = state.isOnline && !state.scanInProgress
                 val counter = getString(R.string.cached_games_counter, state.cachedGames.size)
                 val statusText = if (state.isOnline) counter else getString(R.string.cached_games_offline_hint)
@@ -171,7 +170,6 @@ class CachedGamesFragment : Fragment() {
                 publishHeaderState(
                     CachedGamesHeaderAdapter.HeaderState(
                         smartCacheEnabled = smartCacheEnabled,
-                        showSmartCache = showSmartCache,
                         scanEnabled = scanEnabled,
                         clearEnabled = state.cachedGames.isNotEmpty() && !state.scanInProgress,
                         showNoCachedGames = state.cachedGames.isEmpty(),

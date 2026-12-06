@@ -13,3 +13,8 @@
     public long getLength();
     public int read(long, byte[], int);
 }
+
+-keep class org.conscrypt.** { *; }
+-dontwarn org.conscrypt.**
+-keep class io.github.muntashirakon.adb.** { *; }
+-dontwarn org.bouncycastle.**

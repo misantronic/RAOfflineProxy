@@ -12,9 +12,6 @@ import com.raofflineproxy.proxyValue
 
 
 internal class ConfigOverride(
-    // Wire identifier for the Shizuku user service, which runs in its own process and dispatches
-    // on this string. Both sides read it from here so they cannot drift apart.
-    val shizukuKey: String,
     val needsCredentials: Boolean = false,
     val loadSafUri: (Context) -> Uri?,
     val detectHardcoreEnabled: (String) -> Boolean,
@@ -50,7 +47,6 @@ enum class Emulator(
         prefsId = "retroarch",
         packageCandidates = listOf("com.retroarch.aarch64", "com.retroarch"),
         configOverride = ConfigOverride(
-            shizukuKey = "retroarch",
             loadSafUri = { context -> PrefsConstants.loadSafUri(context) },
             detectHardcoreEnabled = ::detectHardcoreEnabled,
             patch = { context, treeUri, _ -> patchRetroArchCfg(context, treeUri) },
@@ -70,7 +66,6 @@ enum class Emulator(
             "com.joeyos.dolphinemu"
         ) + if (BuildConfig.DEBUG) listOf("org.dolphinemu.dolphinemu.raoptest") else emptyList(),
         configOverride = ConfigOverride(
-            shizukuKey = "dolphin",
             needsCredentials = true,
             loadSafUri = { context -> PrefsConstants.loadDolphinSafUri(context) },
             detectHardcoreEnabled = ::detectDolphinHardcoreEnabled,
@@ -86,7 +81,6 @@ enum class Emulator(
         prefsId = "ppsspp",
         packageCandidates = listOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"),
         configOverride = ConfigOverride(
-            shizukuKey = "ppsspp",
             loadSafUri = { context -> PrefsConstants.loadPpssppSafUri(context) },
             detectHardcoreEnabled = ::detectPpssppHardcoreEnabled,
             patch = { context, treeUri, _ -> patchPpssppCfg(context, treeUri) },
@@ -244,9 +238,9 @@ enum class Emulator(
     val hardcoreWasEnabledPrefsKey: String get() = "${prefsId}_hardcore_was_enabled"
 
     companion object {
-        // The config-file emulators are exactly the ones the Shizuku user service knows how to
-        // rewrite; everything else is repointed at runtime with a host-override broadcast.
-        val SHIZUKU_MANAGED: List<Emulator> by lazy { entries.filter { it.configOverride != null } }
+        // Config-file emulators get their host written into a settings file; everything else is
+        // repointed at runtime with a host-override broadcast.
+        val CONFIG_MANAGED: List<Emulator> by lazy { entries.filter { it.configOverride != null } }
         val BROADCAST_MANAGED: List<Emulator> by lazy { entries.filter { it.broadcastOverride != null } }
     }
 }

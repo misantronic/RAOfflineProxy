@@ -5,16 +5,19 @@ import android.content.pm.PackageManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.util.AtomicFile
 import androidx.documentfile.provider.DocumentFile
 import com.raofflineproxy.PrefsConstants
 import com.raofflineproxy.R
 import com.raofflineproxy.proxyBase
 import com.raofflineproxy.proxyPort
 import com.raofflineproxy.proxyValue
+import java.io.File
 
 internal const val PPSSPP_PSP_DIR = "PSP"
 internal const val PPSSPP_SYSTEM_DIR = "SYSTEM"
 internal const val PPSSPP_INI_FILE = "ppsspp.ini"
+private const val PPSSPP_TOKEN_FILE = "ppsspp_retroachievements.dat"
 internal const val PPSSPP_SET_HOST_OVERRIDE_ACTION = "org.ppsspp.ppsspp.action.SET_ACHIEVEMENTS_HOST_OVERRIDE"
 internal const val PPSSPP_CLEAR_HOST_OVERRIDE_ACTION = "org.ppsspp.ppsspp.action.CLEAR_ACHIEVEMENTS_HOST_OVERRIDE"
 internal const val PPSSPP_HOST_OVERRIDE_EXTRA = "host"
@@ -102,13 +105,13 @@ fun checkIsPpssppPatched(context: Context, treeUri: Uri?): Boolean {
     }
 
     val proxyAddress = proxyValue(context)
-    val tree = treeUri?.let { DocumentFile.fromTreeUri(context, it) } ?: return false
-    val iniFile = resolvePpssppIni(tree) ?: return false
-    val content = runCatching {
-        context.contentResolver.openInputStream(iniFile.uri)
-            ?.bufferedReader()
-            ?.use { it.readText() }
-    }.getOrNull() ?: return false
+    val access = if (treeUri == null) {
+        findPpssppIniWithAllFilesAccess(context)?.let(::FilePpssppIniAccess) ?: return false
+    } else {
+        val tree = DocumentFile.fromTreeUri(context, treeUri) ?: return false
+        SafPpssppIniAccess(context, resolvePpssppIni(tree) ?: return false)
+    }
+    val content = runCatching { access.read() }.getOrNull() ?: return false
     return isPpssppPatchedContent(content, proxyAddress)
 }
 
@@ -201,10 +204,21 @@ private fun applyPpssppTransform(
     detectHardcore: Boolean
 ): ConfigPatchResult {
     if (treeUri == null) {
-        return ConfigPatchResult(
-            success = false,
-            message = context.getString(R.string.ppsspp_saf_dialog_message),
-            needsSafGrant = true
+        val iniFile = findPpssppIniWithAllFilesAccess(context)
+            ?: return ConfigPatchResult(
+                success = false,
+                message = context.getString(R.string.ppsspp_saf_dialog_message),
+                needsSafGrant = true
+            )
+        return transformPpssppIni(
+            context = context,
+            access = FilePpssppIniAccess(iniFile),
+            transform = transform,
+            extractCredentials = extractCredentials,
+            detectHardcore = detectHardcore,
+            noOpMessage = context.getString(strings.noOpMessage),
+            successMessage = context.getString(strings.successFile),
+            errorMessage = { context.getString(strings.errorFile, iniFile.path, it) }
         )
     }
 
@@ -221,57 +235,100 @@ private fun applyPpssppTransform(
             invalidSafGrant = true
         )
 
-    return try {
-        val original = context.contentResolver.openInputStream(iniFile.uri)
-            ?.bufferedReader()
-            ?.use { it.readText() }
-            ?: return ConfigPatchResult(success = false, message = context.getString(R.string.patch_could_not_read, PPSSPP_INI_FILE))
-        val credentials = if (extractCredentials) {
-            extractPpssppCredentials(context, iniFile, original)
-        } else {
-            null
-        }
-        val hardcoreWasEnabled = if (detectHardcore) detectPpssppHardcoreEnabled(original) else false
-        val transformed = transform(original)
-        if (transformed == original) {
-            ConfigPatchResult(
-                success = true,
-                message = context.getString(strings.noOpMessage),
-                hardcoreWasEnabled = hardcoreWasEnabled,
-                credentials = credentials
-            )
-        } else {
-            context.contentResolver.openOutputStream(iniFile.uri, "wt")
-                ?.use { it.write(transformed.toByteArray()) }
-                ?: return ConfigPatchResult(success = false, message = context.getString(R.string.patch_could_not_write, PPSSPP_INI_FILE))
-            ConfigPatchResult(
-                success = true,
-                message = context.getString(strings.successSaf),
-                hardcoreWasEnabled = hardcoreWasEnabled,
-                credentials = credentials
-            )
-        }
-    } catch (e: Exception) {
-        ConfigPatchResult(success = false, message = context.getString(strings.errorSaf, e.message))
+    return transformPpssppIni(
+        context = context,
+        access = SafPpssppIniAccess(context, iniFile),
+        transform = transform,
+        extractCredentials = extractCredentials,
+        detectHardcore = detectHardcore,
+        noOpMessage = context.getString(strings.noOpMessage),
+        successMessage = context.getString(strings.successSaf),
+        errorMessage = { context.getString(strings.errorSaf, it) }
+    )
+}
+
+private interface PpssppIniAccess {
+    fun read(): String?
+    fun write(content: String): Boolean
+    fun readToken(): String?
+}
+
+private class SafPpssppIniAccess(private val context: Context, private val iniFile: DocumentFile) : PpssppIniAccess {
+    override fun read(): String? =
+        context.contentResolver.openInputStream(iniFile.uri)?.bufferedReader()?.use { it.readText() }
+
+    override fun write(content: String): Boolean =
+        context.contentResolver.openOutputStream(iniFile.uri, "wt")?.use { it.write(content.toByteArray()) } != null
+
+    override fun readToken(): String? {
+        val tokenFile = iniFile.parentFile?.findFile(PPSSPP_TOKEN_FILE)?.takeIf { it.exists() && it.isFile } ?: return null
+        return context.contentResolver.openInputStream(tokenFile.uri)?.bufferedReader()?.use { it.readText() }
     }
 }
 
-private fun extractPpssppCredentials(
+private class FilePpssppIniAccess(private val iniFile: File) : PpssppIniAccess {
+    override fun read(): String? = iniFile.takeIf { it.isFile }?.readText()
+
+    override fun write(content: String): Boolean {
+        val atomicFile = AtomicFile(iniFile)
+        val output = atomicFile.startWrite()
+        try {
+            output.write(content.toByteArray())
+            output.flush()
+            atomicFile.finishWrite(output)
+        } catch (e: Exception) {
+            atomicFile.failWrite(output)
+            throw e
+        }
+        return true
+    }
+
+    override fun readToken(): String? =
+        File(iniFile.parentFile, PPSSPP_TOKEN_FILE).takeIf { it.isFile }?.readText()
+}
+
+private fun transformPpssppIni(
     context: Context,
-    iniFile: DocumentFile,
-    iniContent: String
-): ImportedCredentials? {
+    access: PpssppIniAccess,
+    transform: (String) -> String,
+    extractCredentials: Boolean,
+    detectHardcore: Boolean,
+    noOpMessage: String,
+    successMessage: String,
+    errorMessage: (String?) -> String
+): ConfigPatchResult = try {
+    val original = access.read()
+        ?: return ConfigPatchResult(success = false, message = context.getString(R.string.patch_could_not_read, PPSSPP_INI_FILE))
+    val credentials = if (extractCredentials) extractPpssppCredentials(access, original) else null
+    val hardcoreWasEnabled = if (detectHardcore) detectPpssppHardcoreEnabled(original) else false
+    val transformed = transform(original)
+    when {
+        transformed == original -> ConfigPatchResult(
+            success = true,
+            message = noOpMessage,
+            hardcoreWasEnabled = hardcoreWasEnabled,
+            credentials = credentials
+        )
+        !access.write(transformed) -> ConfigPatchResult(
+            success = false,
+            message = context.getString(R.string.patch_could_not_write, PPSSPP_INI_FILE)
+        )
+        else -> ConfigPatchResult(
+            success = true,
+            message = successMessage,
+            hardcoreWasEnabled = hardcoreWasEnabled,
+            credentials = credentials
+        )
+    }
+} catch (e: Exception) {
+    ConfigPatchResult(success = false, message = errorMessage(e.message))
+}
+
+private fun extractPpssppCredentials(access: PpssppIniAccess, iniContent: String): ImportedCredentials? {
     val username = extractPpssppAchievementValue(iniContent, "AchievementsUserName")
         ?.takeIf { it.isNotBlank() }
         ?: return null
-    val tokenFile = iniFile.parentFile?.findFile("ppsspp_retroachievements.dat")
-        ?.takeIf { it.exists() && it.isFile }
-        ?: return null
-    val token = context.contentResolver.openInputStream(tokenFile.uri)
-        ?.bufferedReader()
-        ?.use { it.readText().trim() }
-        ?.takeIf { it.isNotBlank() }
-        ?: return null
+    val token = access.readToken()?.trim()?.takeIf { it.isNotBlank() } ?: return null
     return ImportedCredentials.Token(username = username, token = token)
 }
 

@@ -43,6 +43,9 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
         }
         create("e2e") {
             initWith(getByName("debug"))
@@ -59,7 +62,6 @@ android {
     }
 
     buildFeatures {
-        aidl = true
         viewBinding = true
         buildConfig = true
     }
@@ -75,6 +77,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+        }
+        resources {
+            excludes += "org/bouncycastle/**"
         }
     }
 }
@@ -115,10 +120,12 @@ dependencies {
     implementation(libs.coil)
     implementation(libs.documentfile)
     implementation(libs.recyclerview)
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
+    implementation(libs.libadb)
+    implementation(libs.conscrypt.android)
+    implementation(libs.bouncycastle.prov)
     implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
     testImplementation(libs.junit)
     testImplementation(libs.zstd.jni)
     testImplementation(libs.org.json)
+    testImplementation(libs.bouncycastle.prov)
 }

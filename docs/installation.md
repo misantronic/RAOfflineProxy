@@ -18,8 +18,8 @@ Install the APK on your Android device. You can download the latest alpha prerel
 
 ## Step 2: Start the Proxy
 
-::: warning Fully quit emulators first
-Before pressing **Start proxy**, fully close RetroArch, Dolphin, PPSSPP, ARMSX2, or any other supported emulator you were using. Start them again only after RAOfflineProxy finishes patching and the proxy is running.
+::: warning Fully quit RetroArch, Dolphin and PPSSPP first
+Before pressing **Start proxy**, fully close RetroArch, Dolphin and PPSSPP. Start them again only after RAOfflineProxy finishes patching and the proxy is running. Other emulators don't need to be closed.
 :::
 
 Start the proxy. RAOfflineProxy will import your saved RetroAchievements login automatically. On some devices, you may also need to grant folder access.
@@ -47,7 +47,7 @@ See [Caching Games](./caching-games) for full details.
 
 ## Step 4: Play Offline
 
-1. Fully quit all supported emulators
+1. Fully quit RetroArch, Dolphin and PPSSPP
 2. Start the proxy service (press **Start proxy** in the action bar, or enable auto-start)
 3. Launch RetroArch, Dolphin, PPSSPP, or ARMSX2 and load a cached game
 4. Earn achievements - they will queue locally when offline
@@ -62,7 +62,7 @@ The [SNES Burn-in Test Cartridge Test Kit](https://retroachievements.org/game/10
 ```
 1. Install APK
 2. Enter RA credentials in RetroArch, Dolphin, PPSSPP, or ARMSX2
-3. Fully quit emulators → Open RAOfflineProxy → Start proxy while online
+3. Fully quit RetroArch, Dolphin and PPSSPP → Open RAOfflineProxy → Start proxy while online
 4. Cache your games from **Cached Games** or just start them while online to cache them automatically
 5. Play!
 ```

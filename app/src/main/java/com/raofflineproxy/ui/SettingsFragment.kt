@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.raofflineproxy.R
+import com.raofflineproxy.adb.AdbSetupSection
 import com.raofflineproxy.diagnostics.LogUploader
 import com.raofflineproxy.donation.DonationManager
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +150,8 @@ class SettingsFragment : Fragment() {
             val intent = Intent(Intent.ACTION_VIEW, url.toUri())
             startActivity(intent)
         }
+
+        AdbSetupSection.bind(this, view, viewModel)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.collect { state ->

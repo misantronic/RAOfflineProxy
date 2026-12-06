@@ -135,6 +135,11 @@ private fun dolphinBroadcastOverridePackages(context: Context): List<String> =
 private fun dolphinPullPackages(context: Context): List<String> =
     resolveInstalledDolphinPackages(context).filter { packageName -> pullsAutomationApi(context, packageName) }
 
+internal fun dolphinFullyHandledAtRuntime(context: Context): Boolean {
+    val handled = dolphinPullPackages(context) + dolphinBroadcastOverridePackages(context)
+    return handled.isNotEmpty() && handled.containsAll(resolveInstalledDolphinPackages(context))
+}
+
 internal fun supportsDolphinBroadcastOverride(context: Context): Boolean =
     dolphinPullPackages(context).isNotEmpty() || dolphinBroadcastOverridePackages(context).isNotEmpty()
 

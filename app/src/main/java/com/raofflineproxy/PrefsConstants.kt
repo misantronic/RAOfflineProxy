@@ -2,6 +2,7 @@ package com.raofflineproxy
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.core.net.toUri
 import androidx.core.content.edit
 import com.raofflineproxy.update.AppUpdateInfo
@@ -9,24 +10,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object PrefsConstants {
-    enum class PpssppRootMode {
-        Unknown,
-        DefaultPackagePath,
-        CustomRoot
-    }
-
     const val PREFS_NAME = "ra_proxy_prefs"
     const val KEY_SAF_TREE_URI = "saf_tree_uri"
     const val KEY_RETROARCH_SAF_TREE_URI = "retroarch_saf_tree_uri"
     const val KEY_RETROARCH_SMART_CACHE_SAF_TREE_URI = "retroarch_smart_cache_saf_tree_uri"
     const val KEY_DOLPHIN_SAF_TREE_URI = "dolphin_saf_tree_uri"
     const val KEY_PPSSPP_SAF_TREE_URI = "ppsspp_saf_tree_uri"
-    const val KEY_PPSSPP_ROOT_MODE = "ppsspp_root_mode"
     const val KEY_SMART_CACHE_ROM_SAF_TREE_URI = "smart_cache_rom_saf_tree_uri"
     const val KEY_SMART_CACHE_ROM_SAF_TREE_URIS = "smart_cache_rom_saf_tree_uris"
     const val KEY_AUTOSTART_PROXY = "autostart_proxy"
-    const val KEY_MANUAL_EMULATOR_PATCHING = "manual_emulator_patching"
-    const val KEY_SHIZUKU_MANUAL_PATCHING_ENABLED = "shizuku_manual_patching_enabled"
+    const val KEY_WIRELESS_DEBUGGING_PATCHING = "wireless_debugging_patching"
+    private const val LEGACY_KEY_MANUAL_EMULATOR_PATCHING = "manual_emulator_patching"
+    private const val LEGACY_KEY_SHIZUKU_MANUAL_PATCHING_ENABLED = "shizuku_manual_patching_enabled"
+    private const val LEGACY_KEY_PPSSPP_ROOT_MODE = "ppsspp_root_mode"
     const val KEY_ENABLE_SMART_CACHING = "enable_smart_caching"
     const val KEY_DOLPHIN_GAME_SETTINGS_HARDCORE_OVERRIDES = "dolphin_game_settings_hardcore_overrides"
     const val KEY_SKIP_NEXT_CFG_REVERT = "skip_next_cfg_revert"
@@ -111,22 +107,9 @@ object PrefsConstants {
             .getString(KEY_PPSSPP_SAF_TREE_URI, null)
             ?.toUri()
 
-    fun loadPpssppRootMode(context: Context): PpssppRootMode =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PPSSPP_ROOT_MODE, PpssppRootMode.Unknown.name)
-            ?.let { stored ->
-                PpssppRootMode.entries.firstOrNull { it.name == stored }
-            }
-            ?: PpssppRootMode.Unknown
-
     fun savePpssppSafUri(context: Context, uri: Uri) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putString(KEY_PPSSPP_SAF_TREE_URI, uri.toString()) }
-    }
-
-    fun savePpssppRootMode(context: Context, mode: PpssppRootMode) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putString(KEY_PPSSPP_ROOT_MODE, mode.name) }
     }
 
     fun clearPpssppSafUri(context: Context) {
@@ -214,27 +197,27 @@ object PrefsConstants {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLE_SMART_CACHING, true)
 
-    fun loadManualEmulatorPatchingEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_MANUAL_EMULATOR_PATCHING, false)
-
-    fun loadShizukuManualPatchingEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED, false)
+    fun loadWirelessDebuggingPatchingEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(
+            KEY_WIRELESS_DEBUGGING_PATCHING,
+            prefs.getBoolean(LEGACY_KEY_MANUAL_EMULATOR_PATCHING, false)
+        )
+    }
 
     fun saveSmartCachingEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putBoolean(KEY_ENABLE_SMART_CACHING, enabled) }
     }
 
-    fun saveManualEmulatorPatchingEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putBoolean(KEY_MANUAL_EMULATOR_PATCHING, enabled) }
-    }
-
-    fun saveShizukuManualPatchingEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putBoolean(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED, enabled) }
+    fun saveWirelessDebuggingPatchingEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_WIRELESS_DEBUGGING_PATCHING, enabled)
+            remove(LEGACY_KEY_MANUAL_EMULATOR_PATCHING)
+            remove(LEGACY_KEY_SHIZUKU_MANUAL_PATCHING_ENABLED)
+            remove(LEGACY_KEY_PPSSPP_ROOT_MODE)
+        }
     }
 
     fun clearPermissions(context: Context) {
@@ -245,11 +228,10 @@ object PrefsConstants {
                 remove(KEY_RETROARCH_SMART_CACHE_SAF_TREE_URI)
                 remove(KEY_DOLPHIN_SAF_TREE_URI)
                 remove(KEY_PPSSPP_SAF_TREE_URI)
-                remove(KEY_PPSSPP_ROOT_MODE)
+                remove(LEGACY_KEY_PPSSPP_ROOT_MODE)
                 remove(KEY_SMART_CACHE_ROM_SAF_TREE_URI)
                 remove(KEY_SMART_CACHE_ROM_SAF_TREE_URIS)
-                remove(KEY_MANUAL_EMULATOR_PATCHING)
-                remove(KEY_SHIZUKU_MANUAL_PATCHING_ENABLED)
+                remove(LEGACY_KEY_SHIZUKU_MANUAL_PATCHING_ENABLED)
             }
     }
 

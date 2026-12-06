@@ -2,7 +2,7 @@
 
 ## Android 14 on Anbernic and Mangmi
 
-Although there are a few issues, the [manual emulator setup](/manual-emulator-setup) can serve as a workaround.
+The [Wireless Debugging Setup](/wireless-debugging) works around this.
 
 ---
 
@@ -13,9 +13,17 @@ One reported blocker on Mangmi Air X is that it is still not possible to grant a
 I currently do not own an Android 14 device from mentioned brand, so I cannot reproduce or debug this directly yet.
 If someone wants to [donate one](/contact) for testing, I would be very glad to have it.
 
+## Android 12 on Ayaneo
+
+The [Wireless Debugging Setup](/wireless-debugging) works around this.
+
+---
+
+On the Ayaneo Konkr Pocket Block with Android 12, the system folder picker does not allow choosing a folder under `Android/data`. Without this access, RAOfflineProxy cannot change the emulator settings files with the normal setup.
+
 ## Android 15+
 
-Although there are a few issues, the [manual emulator setup](/manual-emulator-setup) can serve as a workaround.
+The [Wireless Debugging Setup](/wireless-debugging) works around this.
 
 ---
 

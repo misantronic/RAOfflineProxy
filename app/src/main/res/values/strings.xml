@@ -11,7 +11,6 @@
     <string name="title_pending_awards">Pending Awards</string>
     <string name="title_awards_history">Awards History</string>
     <string name="title_settings">Settings</string>
-    <string name="title_manual_emulator_setup">Manual Emulator Setup</string>
     <string name="title_quit">Quit</string>
 
     <!-- Send logs -->
@@ -34,6 +33,7 @@
     <string name="proxy_start">Start proxy</string>
     <string name="proxy_stop">Stop proxy</string>
     <string name="proxy_started_success">Proxy started successfully.</string>
+    <string name="proxy_started_with_notice">Proxy started. %1$s</string>
     <string name="proxy_stopped_success">Proxy stopped.</string>
     <string name="permission_control_proxy_label">control RAOfflineProxy</string>
     <string name="permission_control_proxy_description">start and stop the RAOfflineProxy proxy</string>
@@ -50,8 +50,7 @@
     <string name="home_description">RAOfflineProxy acts as a local proxy between the emulator and RetroAchievements. It caches game data so you can play offline and earn achievements, then syncs them when you go back online. For setup instructions and tips, visit our documentation.</string>
     <string name="home_docs_url">https://raofflineproxy.com/introduction.html</string>
     <string name="home_emulators_label">Enabled Emulators</string>
-    <string name="home_manual_setup_warning">With your Android version (%1$s), automatic emulator setup will most likely not work on this device. Please consider using Manual Emulator Setup instead. Android builds can differ, so you can still try Start proxy with automatic setup if you want.</string>
-    <string name="home_shizuku_info">You are running the proxy through Shizuku.</string>
+    <string name="home_manual_setup_warning">With your Android version (%1$s), automatic emulator setup will most likely not work on this device. Turn on \"Use Wireless debugging\" in Settings instead. Android builds can differ, so you can still try Start proxy without it.</string>
     <string name="home_no_emulator_warning">No supported emulator was found. Install RetroArch, Dolphin, PPSSPP, ARMSX2, Flycast, WatermelonDS, Mupen64Plus, EmuCoreX, ARMSX1, NetherSX2, or SeedlessDS to use RAOfflineProxy.</string>
     <string name="home_go_to_cached_games">Cached Games</string>
     <string name="btn_support_development">💛 Support me</string>
@@ -110,13 +109,6 @@
     <string name="dolphin_saf_dialog_message">This app needs access to Dolphin\'s package folder so it can patch RetroAchievements.ini and read Dolphin cache/save data for Smart Cache. Grant access to Android/data/org.dolphinemu.dolphinemu.</string>
     <string name="ppsspp_saf_dialog_message">This app needs access to the PPSSPP root folder so it can patch SYSTEM/ppsspp.ini. Choose your PPSSPP PSP folder if you use a custom location.</string>
     <string name="ppsspp_invalid_root_message">That folder is not a valid PPSSPP root. Choose a folder that contains SYSTEM/ppsspp.ini, such as your PPSSPP PSP folder.</string>
-    <string name="ppsspp_shizuku_root_mode_title">PPSSPP storage location</string>
-    <string name="ppsspp_shizuku_root_mode_message">Did you move your PPSSPP PSP data folder to a custom location on this device?</string>
-    <string name="ppsspp_shizuku_root_mode_custom">Yes, custom location</string>
-    <string name="ppsspp_shizuku_root_mode_default">No, use default folder</string>
-    <string name="ppsspp_shizuku_root_mode_reset_label">If you moved your PPSSPP files after the initial setup, reset the saved location choice so the app asks again on the next Start proxy.</string>
-    <string name="ppsspp_shizuku_root_mode_reset_action">Reset PPSSPP location choice</string>
-    <string name="ppsspp_shizuku_root_mode_reset">PPSSPP location choice reset. The app will ask again on next Start proxy.</string>
     <string name="all_files_access_message">The app can use broad file access to read ROMs directly from internal storage and SD cards. Grant All Files Access to avoid per-folder prompts.</string>
     <string name="smart_cache_rom_saf_dialog_message">Smart Cache needs access to your ROM folder so it can read the recent game paths from RetroArch history and hash those ROM files.</string>
     <string name="saf_dialog_grant">Grant Access</string>
@@ -416,10 +408,8 @@
     <string name="btn_privacy_policy">Privacy Policy</string>
 
     <!-- Manual emulator setup -->
-    <string name="manual_patching_intro">Helpful on Android 14+ devices where Android restricts access to emulator config files. Shizuku lets RAOfflineProxy patch and revert emulator configs without a computer.</string>
-    <string name="manual_patching_checkbox">Activate manual emulator patching</string>
     <string name="manual_credentials_dialog_title">RetroAchievements login</string>
-    <string name="manual_credentials_message">Manual emulator patching cannot import your RetroAchievements login from emulator config files. Enter your RetroAchievements username and password so RAOfflineProxy can request the correct login token.</string>
+    <string name="manual_credentials_message">With wireless debugging, RAOfflineProxy does not read your RetroAchievements login from emulator config files. Enter your RetroAchievements username and password so RAOfflineProxy can request the correct login token.</string>
     <string name="login_choice_title">RetroAchievements login</string>
     <string name="login_choice_message">Log in now to cache games for offline play right away. You can also start without logging in: your login is picked up automatically the first time you play online through RAOfflineProxy.</string>
     <string name="login_choice_login">Log in now</string>
@@ -431,27 +421,47 @@
     <string name="manual_credentials_username_required">Enter your RetroAchievements username.</string>
     <string name="manual_credentials_password_required">Enter your RetroAchievements password.</string>
     <string name="manual_credentials_invalid">RetroAchievements login failed. Check your username and password.</string>
-    <string name="manual_patching_shizuku_status">Status: %1$s</string>
-    <string name="manual_patching_shizuku_status_unsupported">Only available on Android 14+</string>
-    <string name="manual_patching_shizuku_status_not_installed">Shizuku app not installed</string>
-    <string name="manual_patching_shizuku_status_not_running">Install or start Shizuku first</string>
-    <string name="manual_patching_shizuku_status_permission_denied">Permission required</string>
-    <string name="manual_patching_shizuku_status_ready">Ready</string>
-    <string name="manual_patching_shizuku_body"><![CDATA[
-    Install, configure, and start Shizuku. Then grant access permissions here; Shizuku will then be activated automatically.<br/>
-    After that, Start proxy and Stop proxy will patch and revert automatically through Shizuku while Manual Emulator Setup stays enabled.
-    ]]></string>
-    <string name="manual_patching_shizuku_guide_url">https://github.com/RikkaApps/Shizuku/releases</string>
-    <string name="manual_patching_shizuku_install">Install Shizuku</string>
-    <string name="manual_patching_shizuku_start">How to start Shizuku</string>
-    <string name="manual_patching_shizuku_permission">Grant Shizuku access</string>
-    <string name="manual_patching_shizuku_enable">Enable Shizuku</string>
-    <string name="manual_patching_shizuku_disable">Disable Shizuku</string>
-    <string name="manual_patching_shizuku_enabled">Shizuku is enabled for Start proxy and Stop proxy.</string>
-    <string name="manual_patching_shizuku_disabled">Shizuku is disabled.</string>
-    <string name="manual_patching_shizuku_permission_denied_message">Shizuku permission was denied.</string>
-    <string name="manual_patching_shizuku_service_no_response">Shizuku service returned no response. Retry once and check logcat if it keeps failing.</string>
-    <string name="manual_patching_shizuku_service_error">Shizuku operation failed: %1$s</string>
-    <string name="manual_patching_shizuku_service_disconnected">Shizuku disconnected before the operation finished.</string>
-    <string name="manual_patching_shizuku_service_timeout">Shizuku did not answer in time. Restart Shizuku and try again. If it still fails, send your logs.</string>
+    <string name="home_wireless_debugging_button">Open Settings</string>
+    <string name="adb_setup_settings_label">Use Wireless debugging</string>
+    <string name="adb_setup_settings_caption">For devices where Android blocks access to emulator settings (RetroArch, Dolphin, PPSSPP). On Start proxy, RAOfflineProxy uses Android\'s wireless debugging once to point the emulators at the proxy. The change stays when the proxy stops. Turn this off to undo it.</string>
+    <string name="adb_setup_status_none">Not set up yet. It starts when you start the proxy.</string>
+    <string name="adb_setup_status_active">%1$s use the proxy at %2$s.</string>
+    <string name="adb_setup_status_port_changed">The proxy port changed for %1$s. Start the proxy to set it up again.</string>
+    <string name="adb_setup_status_skipped">%1$s: settings file not found. Start the proxy with Wireless debugging on to look again.</string>
+    <string name="adb_setup_status_working">Working. Follow the notification.</string>
+    <string name="adb_setup_notifications_needed">Allow notifications for this app first. The pairing code is typed into a notification.</string>
+    <string name="adb_setup_instructions_title">Set up wireless debugging</string>
+    <string name="adb_setup_instructions">1. Close your emulators.\n2. In Developer options, turn on Wireless debugging (Wi-Fi must be on).\n3. First time only: tap \"Pair device with pairing code\".\n4. Pull down the notification shade and type the 6 digit code into the RAOfflineProxy notification.\n\nIf Developer options are hidden, open Settings, About phone, and tap Build number 7 times.</string>
+    <string name="adb_setup_open_settings">Open Developer options</string>
+    <string name="adb_setup_dev_options_missing">Developer options are not turned on. Open Settings, About phone, and tap Build number 7 times.</string>
+    <string name="adb_setup_channel">Wireless debugging setup</string>
+    <string name="adb_setup_title">Emulator setup</string>
+    <string name="adb_setup_waiting">Waiting for Wireless debugging. Tap here to open Developer options and turn it on. First time: tap \"Pair device with pairing code\" and enter the code here.</string>
+    <string name="adb_setup_reconnecting">Connecting through Wireless debugging…</string>
+    <string name="adb_setup_turn_on_wireless_debugging">Wireless debugging seems to be off. Tap here to open Developer options and turn it on. No pairing code is needed.</string>
+    <string name="adb_setup_needs_pairing">Pairing needed. In Wireless debugging, tap \"Pair device with pairing code\" and enter the code here.</string>
+    <string name="adb_setup_bad_code">The code must have 6 digits. Try again.</string>
+    <string name="adb_setup_pairing">Pairing…</string>
+    <string name="adb_setup_pairing_failed">Pairing failed. Keep the pairing dialog open and enter the current code.</string>
+    <string name="adb_setup_connecting">Paired. Connecting…</string>
+    <string name="adb_setup_patching">Connected. Updating emulator settings…</string>
+    <string name="adb_setup_patch_done">Done. %1$s now use the proxy at %2$s. You can turn off Wireless debugging.</string>
+    <string name="adb_setup_revert_done">Done. The emulators no longer use the proxy. You can turn off Wireless debugging.</string>
+    <string name="adb_setup_patch_skipped">%1$s skipped: no settings file yet. Start it once, close it, then start the proxy again with Wireless debugging on.</string>
+    <string name="adb_setup_ppsspp_not_found">PPSSPP skipped: its settings file was not found.</string>
+    <string name="adb_setup_ppsspp_folder_title">Where is your PPSSPP folder?</string>
+    <string name="adb_setup_ppsspp_folder_message">The PPSSPP settings file was not found. If you changed the PPSSPP storage folder, choose that folder. It contains a folder named PSP.\n\nIf you have never started PPSSPP, start it once, close it, then start the proxy again.</string>
+    <string name="adb_setup_ppsspp_folder_choose">Choose folder</string>
+    <string name="adb_setup_ppsspp_folder_later">Not now</string>
+    <string name="adb_setup_ppsspp_folder_invalid">This folder cannot be used. Choose the PPSSPP folder that contains the PSP folder.</string>
+    <string name="adb_setup_cfg_not_found">%1$s settings file was not found. Start %1$s once, close it, then try again.</string>
+    <string name="adb_setup_emulator_running">%1$s is running. Close it fully (swipe it away in recent apps), then try again.</string>
+    <string name="adb_setup_stop_proxy_first">Stop the proxy first.</string>
+    <string name="adb_setup_write_failed">Could not update the %1$s settings (step: %2$s). Nothing was changed, or a backup file is next to it.</string>
+    <string name="adb_setup_timeout">Timed out. Try again.</string>
+    <string name="adb_setup_error">Setup failed (%1$s). Try again or send logs.</string>
+    <string name="adb_setup_cancelled">Cancelled.</string>
+    <string name="adb_setup_cancel">Cancel</string>
+    <string name="adb_setup_enter_code">Enter pairing code</string>
+    <string name="adb_setup_code_hint">6 digit code</string>
 </resources>
