@@ -1,6 +1,6 @@
 # Introduction
 
-> Current release stage: `v3.2.0-alpha1`. This is a public prerelease.
+> Current release stage: `v3.3.0-alpha1`. This is a public prerelease.
 
 ## What is RAOfflineProxy?
 
