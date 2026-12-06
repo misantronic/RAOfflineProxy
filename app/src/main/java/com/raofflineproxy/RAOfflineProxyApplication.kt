@@ -2,6 +2,7 @@ package com.raofflineproxy
 
 import android.app.Application
 import com.raofflineproxy.diagnostics.CrashReport
+import com.raofflineproxy.service.observeAwardsChanges
 import com.raofflineproxy.service.observeProxyStatusChanges
 import com.raofflineproxy.usage.UsageStats
 import kotlinx.coroutines.CoroutineScope
@@ -16,5 +17,6 @@ class RAOfflineProxyApplication : Application() {
         CrashReport.install(this)
         UsageStats.attach(this)
         observeProxyStatusChanges(this, appScope)
+        observeAwardsChanges(this, appScope)
     }
 }

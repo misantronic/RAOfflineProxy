@@ -148,6 +148,53 @@ Declare it in your manifest, so RAOfflineProxy never patches or reverts your con
 
 An app that only works this way, with no other supported emulator installed beside it, also needs to be in RAOfflineProxy's list of such apps (`HOST_PULLING_APPS`, and a `<package>` entry in its manifest's `<queries>`) for the proxy to start. Home then lists it as a dimmed, read-only row, checked, since the proxy can't stop it from asking. Open a pull request or an issue to be added.
 
+## Awards
+
+Frontends can show what's being played and the achievements unlocked offline before they upload, for example with a "pending" mark. This needs its own permission, separate from the control one:
+
+```xml
+<uses-permission android:name="com.raofflineproxy.permission.READ_AWARDS" />
+```
+
+Request it at runtime like `CONTROL_PROXY`. Android asks "Allow ‹your app› to read your RAOfflineProxy achievements?". Without it, `awards` throws a `SecurityException`.
+
+```kotlin
+val awards = contentResolver.call(uri, "awards", null, null)?.getString("awards")
+```
+
+```json
+{
+  "version": 1,
+  "game": { "id": 1234, "title": "Banjo-Kazooie", "since": 1759230000000, "lastActivityAt": 1759230120000 },
+  "pending": [
+    {
+      "achievementId": 5678,
+      "title": "Jiggy Hunter",
+      "points": 10,
+      "gameTitle": "Banjo-Kazooie",
+      "badgeUrl": "https://media.retroachievements.org/Badge/12345.png",
+      "gameIconUrl": "https://media.retroachievements.org/Images/012345.png",
+      "queuedAt": 1759230060000
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | `1` |
+| `game` | The game an emulator last told the proxy about while it runs, or `null`. Kept until the proxy stops or, offline, until the emulator has been quiet for a while |
+| `game.id` | RetroAchievements game ID |
+| `game.title` | Its title once the proxy has it cached, otherwise `null` |
+| `game.since` | Epoch milliseconds when the proxy first heard about this game |
+| `game.lastActivityAt` | Epoch milliseconds the emulator last talked to the proxy, pings included, or `null`. Emulators ping every couple of minutes while a game runs, so an old value means it has stopped |
+| `pending` | Achievements unlocked offline that haven't been uploaded yet, oldest first |
+| `pending[].queuedAt` | Epoch milliseconds when it was unlocked |
+
+Only what RAOfflineProxy shows on its own Pending awards screen is handed out. Your login, your token and the queued requests never leave the app.
+
+Observe `content://com.raofflineproxy.config/awards` to hear when the game or the pending achievements change. Observers of the plain provider URI aren't told about these, so a status observer isn't woken by every game change.
+
 ## Example: sleep manager
 
 Before sleep:

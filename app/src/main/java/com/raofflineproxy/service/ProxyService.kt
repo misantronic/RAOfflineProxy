@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
@@ -493,6 +494,11 @@ class ProxyService : Service() {
         CacheQueueWakeLock.release()
         FolderWatchWakeLock.release()
         proxyServer.stop()
+        // After the server stops, so a request still in flight can't set a game again.
+        synchronized(runtimeLock) {
+            _playing.value = null
+            lastActivityForOthers = 0L
+        }
         if (networkCallbackRegistered) {
             runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
@@ -589,17 +595,30 @@ class ProxyService : Service() {
         _runtime.value = ServiceRuntime(running = listening, online = isServerReachable(), queueLoginBlocked = queueLoginBlocked)
     }
 
+    // Same guard as publishRuntime(): once onDestroy has run, a late request can't set a game again.
+    private fun publishPlaying(transform: (PlayingGame?) -> PlayingGame?) = synchronized(runtimeLock) {
+        if (!runningInProcess) return
+        _playing.update(transform)
+    }
+
     private fun onGameActivity(activity: GameActivity) {
         val gameId = activity.gameId
         lastGameActivityAt = System.currentTimeMillis()
         lastProxyActivityAt = lastGameActivityAt
+        synchronized(runtimeLock) {
+            if (runningInProcess) lastActivityForOthers = lastGameActivityAt
+        }
         if (gameId != recentGameId) {
             recentGameId = gameId
             recentGameTitle = null
+            val startedAt = lastGameActivityAt
+            // A game id that isn't a number isn't a RetroAchievements game: show no game rather than the last one.
+            publishPlaying { gameId.toIntOrNull()?.let { PlayingGame(it, null, startedAt) } }
             serviceScope.launch {
                 val title = loadCachedGameTitle(gameId)
                 if (recentGameId == gameId) {
                     recentGameTitle = title
+                    publishPlaying { current -> current?.takeIf { it.gameId.toString() == gameId }?.copy(title = title) ?: current }
                     if (!isServerReachable()) {
                         updateNotification()
                     }
@@ -623,6 +642,7 @@ class ProxyService : Service() {
         if (System.currentTimeMillis() - lastActivityAt > OFFLINE_PING_IDLE_TIMEOUT_MS) {
             recentGameId = null
             recentGameTitle = null
+            _playing.value = null
             lastGameActivityAt = 0L
             lastOfflinePingAt = 0L
             return getString(R.string.notification_offline_idle_text)
@@ -735,6 +755,16 @@ class ProxyService : Service() {
 
         /** What the running service knows that other components can't work out for themselves. */
         val runtime: StateFlow<ServiceRuntime> = _runtime.asStateFlow()
+
+        private val _playing = MutableStateFlow<PlayingGame?>(null)
+
+        /** The game an emulator last told the proxy about, for the `awards` call. */
+        internal val playing: StateFlow<PlayingGame?> = _playing.asStateFlow()
+
+        /** When an emulator last talked to the proxy about a game, pings included. */
+        @Volatile
+        var lastActivityForOthers = 0L
+            private set
 
         fun isRunningInProcess(): Boolean = runningInProcess
 
