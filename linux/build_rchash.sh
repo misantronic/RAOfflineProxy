@@ -54,7 +54,7 @@ FLAGS=(
   -I"${CHDR}/src"
   -I"${CHDR}/deps/miniz-3.1.2"
   -I"${CHDR}/deps/lzma-26.02/include"
-  -I"${CHDR}/deps/zstd-1.5.7"
+  -I"${CHDR}/deps/zstd-1.6.0"
   -I"${LZMA_SDK}"
 )
 
@@ -89,7 +89,7 @@ SOURCES=(
   "${CHDR}/src/libchdr_huffman.c"
   "${CHDR}/deps/miniz-3.1.2/miniz.c"
   "${CHDR}/deps/lzma-26.02/src/LzmaDec.c"
-  "${CHDR}/deps/zstd-1.5.7/zstddeclib.c"
+  "${CHDR}/deps/zstd-1.6.0/zstddeclib.c"
   "${LZMA_SDK}"/*.c
 )
 
@@ -114,7 +114,7 @@ case "${TARGET}" in
     # Windows has no system libzstd for native_codecs.py's RVZ support, so
     # build a decode-only zstd.dll from libchdr's vendored single-file source.
     zig_retry "${COMPILE[@]}" -shared -Os -DZSTD_DLL_EXPORT=1 \
-      -o "${OUT_DIR}/zstd.dll" "${CHDR}/deps/zstd-1.5.7/zstddeclib.c"
+      -o "${OUT_DIR}/zstd.dll" "${CHDR}/deps/zstd-1.6.0/zstddeclib.c"
     rm -f "${OUT_DIR}"/*.lib
     echo "Created ${OUT_DIR}/zstd.dll"
     ;;

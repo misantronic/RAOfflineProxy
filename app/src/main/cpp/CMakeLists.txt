@@ -56,7 +56,7 @@ add_library(raproxy_rchash SHARED
     ${LIBCHDR_ROOT}/src/libchdr_huffman.c
     ${LIBCHDR_ROOT}/deps/miniz-3.1.2/miniz.c
     ${LIBCHDR_ROOT}/deps/lzma-26.02/src/LzmaDec.c
-    ${LIBCHDR_ROOT}/deps/zstd-1.5.7/zstddeclib.c
+    ${LIBCHDR_ROOT}/deps/zstd-1.6.0/zstddeclib.c
 )
 
 target_include_directories(raproxy_rchash PRIVATE
@@ -69,7 +69,7 @@ target_include_directories(raproxy_rchash PRIVATE
     ${LIBCHDR_ROOT}/src
     ${LIBCHDR_ROOT}/deps/miniz-3.1.2
     ${LIBCHDR_ROOT}/deps/lzma-26.02/include
-    ${LIBCHDR_ROOT}/deps/zstd-1.5.7
+    ${LIBCHDR_ROOT}/deps/zstd-1.6.0
     ${LZMA_SDK_ROOT}
 )
 
