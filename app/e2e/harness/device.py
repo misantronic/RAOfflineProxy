@@ -161,7 +161,7 @@ class AndroidDevice:
         self.adb.shell("cmd wifi connect-network AndroidWifi open", check=False)
 
     def enable_developer_options(self, timeout: float = 60.0) -> None:
-        """The setting alone is not enough: a Settings screen has to open once to unlock the page."""
+        """The setting alone is not enough: some images keep a "disabled" page until a Settings screen opens."""
         self.adb.shell("settings put global development_settings_enabled 1")
         self.adb.shell("am start -W -a android.settings.DATE_SETTINGS", timeout=60)
         deadline = time.time() + timeout
@@ -169,11 +169,11 @@ class AndroidDevice:
             resolved = self.adb.shell(
                 "cmd package resolve-activity --brief -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
             ).stdout
-            if "DevelopmentSettingsDashboardActivity" in resolved:
+            if "DevelopmentSettingsDisabledActivity" not in resolved:
                 self.force_stop("com.android.settings")
                 return
             time.sleep(1.0)
-        raise TimeoutError("Developer options stayed locked")
+        raise TimeoutError("Developer options stayed locked: %s" % resolved.strip())
 
     def set_wireless_debugging(self, enabled: bool) -> None:
         self.adb.shell("settings put global adb_wifi_enabled %d" % int(enabled))

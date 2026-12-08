@@ -34,7 +34,7 @@ validated. The app treats an unvalidated network as offline.
 | Piece | What it does |
 | --- | --- |
 | `e2e` build type (`app/build.gradle.kts`) | debug build with `RA_HOST` and `RA_MEDIA_HOST` set to `http://10.0.2.2:8181` (the emulator's alias for the host loopback) and cleartext allowed to that address. Override with `-Pe2eRaHost=...` |
-| `e2e-stub-emulator/` | two tiny APKs. `com.retroarch` only has to be installed for detection. `com.flycast.emulator` implements the host-override broadcast receiver and records the host it was sent to `files/host_override` |
+| `e2e-stub-emulator/` | two tiny APKs. `com.retroarch` has to be installed for detection, and creates its own `Android/data` folder when asked (Android 11 lets nobody else do it). `com.flycast.emulator` implements the host-override broadcast receiver and records the host it was sent to `files/host_override` |
 | `e2e-automation-client/` | holds the control permission and calls `ProxyConfigProvider` (`start`, `stop`, `status`) when sent a broadcast, standing in for automation apps like SleepManager |
 | `harness/fake_ra_host.py` | the Linux fake RA server, run in-process on the host. Control is direct state access, so it keeps working while the device is in airplane mode |
 | `harness/rcheevos_host.py` | the Linux rcheevos request replay, sent from the host through `adb forward tcp:18080 tcp:8080` |

@@ -31,6 +31,9 @@ RETROARCH_DIR = "/storage/emulated/0/RetroArch"
 RETROARCH_CFG = RETROARCH_DIR + "/retroarch.cfg"
 RETROARCH_BACKUP = RETROARCH_DIR + "/retroarch.raofflineproxy.cfg"
 
+RETROARCH_PACKAGE = "com.retroarch"
+RETROARCH_FILES_DIR_ACTIVITY = RETROARCH_PACKAGE + "/.CreateFilesDirActivity"
+
 # Where Wireless debugging patching looks: only the ADB shell can reach it.
 RETROARCH_ADB_DIR = "/storage/emulated/0/Android/data/com.retroarch/files"
 RETROARCH_ADB_CFG = RETROARCH_ADB_DIR + "/retroarch.cfg"
@@ -163,12 +166,19 @@ class AndroidSession:
         """Wireless debugging switched on in the app, which gets no file access of its own."""
         self.reset()
         self.device.deny_all_files_access(APP_PACKAGE)
+        self.create_retroarch_files_dir()
         self.device.remove(RETROARCH_ADB_BACKUP)
         self.device.write_file(RETROARCH_ADB_CFG, retroarch_cfg(hardcore=True))
         flags = '    <boolean name="wireless_debugging_patching" value="true" />\n'
         if force_pairing:
             flags += '    <boolean name="e2e_force_adb_pairing" value="true" />\n'
         self.device.write_app_file(APP_PACKAGE, PREFS_FILE, SEEDED_PREFS.replace("</map>", flags + "</map>"))
+
+    def create_retroarch_files_dir(self) -> None:
+        self.device.adb.shell("am start -n %s" % RETROARCH_FILES_DIR_ACTIVITY)
+        wait_until(lambda: self.device.exists(RETROARCH_ADB_DIR), 30, message="RetroArch files folder")
+        # The app refuses to patch the config of a running emulator.
+        self.device.force_stop(RETROARCH_PACKAGE)
 
     def enable_wireless_debugging(self) -> None:
         """Needs Wi-Fi, and Android asks once per network before it lets the setting stay on."""

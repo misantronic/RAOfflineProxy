@@ -48,10 +48,18 @@ def unpaired(device, fake_ra):
         yield session
 
 
+def wait_for_adb_setup(session: AndroidSession) -> None:
+    try:
+        wait_until(session.proxy_service_running, 120, message="ProxyService running")
+    except AssertionError as error:
+        lines = [line for line in session.device.logcat().splitlines() if "RAProxy/Adb" in line]
+        raise AssertionError("%s\n%s" % (error, "\n".join(lines[-40:]))) from error
+
+
 def start_with_adb_setup(session: AndroidSession) -> None:
     session.tap_proxy_toggle(START_LABEL)
     session.tap_dialog_button(2, "Cancel")
-    wait_until(session.proxy_service_running, 120, message="ProxyService running")
+    wait_for_adb_setup(session)
 
 
 class TestWirelessDebugging:
@@ -100,6 +108,6 @@ class TestWirelessDebuggingPairing:
 
         unpaired.enter_pairing_code(unpaired.show_pairing_code())
 
-        wait_until(unpaired.proxy_service_running, 120, message="ProxyService running")
+        wait_for_adb_setup(unpaired)
         assert unpaired.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
         assert "pair result=true" in unpaired.device.logcat()
