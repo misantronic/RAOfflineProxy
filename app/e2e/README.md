@@ -53,6 +53,19 @@ directory as the `android-e2e-api-<level>` artifact when a leg fails.
 The device is locked to landscape for the whole session, since that is how
 the app is normally used on handhelds.
 
+## Wireless debugging
+
+`test_wireless_debugging.py` turns on the emulator's own Wireless debugging and
+lets the app connect to it. The app gets no all-files access and the config sits
+in `Android/data/com.retroarch`, so only the ADB shell can have patched it.
+
+Emulators accept any ADB key and never ask for pairing. The `e2e` build type can
+be told to require it (`e2e_force_adb_pairing` pref). The test then reads the
+code from Android's Settings and types it into the app's notification.
+
+The pairing test depends on English Settings labels. R8 is not covered, as the
+`e2e` build type is not minified.
+
 ## Per-test reset
 
 Each test clears the app's data and deletes the host the Flycast stub
@@ -72,6 +85,9 @@ fake server's `testuser` token, and swaps in a fresh fake RA state.
 - **Online:** the service reports online against the fake server. Launch
   traffic is forwarded with the `RAOfflineProxy/` user-agent tag. Unknown hashes
   resolve to no game, and online awards are forwarded straight away.
+- **Wireless debugging:** Start patches `retroarch.cfg` over ADB, the patch stays
+  on stop and the next start needs no ADB, switching the feature off reverts it,
+  and pairing with a code from Settings works.
 - **Hardcore:** a hardcore award is refused with a 403 and never reaches RA.
 - **Offline:** airplane mode takes the device offline for real, so
   `ConnectivityManager` reports the network as lost. Cached reads are served

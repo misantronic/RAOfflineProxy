@@ -153,6 +153,34 @@ class AndroidDevice:
             "cmd connectivity airplane-mode %s" % ("enable" if enabled else "disable")
         )
 
+    def deny_all_files_access(self, package: str) -> None:
+        self.adb.shell("appops set %s MANAGE_EXTERNAL_STORAGE deny" % package)
+
+    def reconnect_wifi(self) -> None:
+        self.adb.shell("svc wifi enable", check=False)
+        self.adb.shell("cmd wifi connect-network AndroidWifi open", check=False)
+
+    def enable_developer_options(self, timeout: float = 60.0) -> None:
+        """The setting alone is not enough: a Settings screen has to open once to unlock the page."""
+        self.adb.shell("settings put global development_settings_enabled 1")
+        self.adb.shell("am start -W -a android.settings.DATE_SETTINGS", timeout=60)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            resolved = self.adb.shell(
+                "cmd package resolve-activity --brief -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
+            ).stdout
+            if "DevelopmentSettingsDashboardActivity" in resolved:
+                self.force_stop("com.android.settings")
+                return
+            time.sleep(1.0)
+        raise TimeoutError("Developer options stayed locked")
+
+    def set_wireless_debugging(self, enabled: bool) -> None:
+        self.adb.shell("settings put global adb_wifi_enabled %d" % int(enabled))
+
+    def wireless_debugging_enabled(self) -> bool:
+        return self.adb.shell("settings get global adb_wifi_enabled").stdout.strip() == "1"
+
     def clear_logcat(self) -> None:
         self.adb.run("logcat", "-c", check=False)
 
