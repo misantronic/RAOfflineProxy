@@ -5,8 +5,8 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@aws-sdk/client-ses": "^3.1178.0",
-        "@aws-sdk/client-ssm": "^3.1178.0",
+        "@aws-sdk/client-ses": "^3.1184.0",
+        "@aws-sdk/client-ssm": "^3.1184.0",
         "stripe": "^23.2.0"
     }
 }
