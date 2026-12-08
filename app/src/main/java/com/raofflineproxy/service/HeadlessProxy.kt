@@ -2,10 +2,15 @@ package com.raofflineproxy.service
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.edit
 import com.raofflineproxy.PrefsConstants
 import com.raofflineproxy.adb.AdbEmulators
+import com.raofflineproxy.adb.AdbHelper
+import com.raofflineproxy.adb.AdbPatchRunner
+import com.raofflineproxy.adb.AdbPatchStore
+import com.raofflineproxy.adb.AdbSetupOperation
 import com.raofflineproxy.adb.AdbRuntimeOverrides
 import com.raofflineproxy.isLoopbackPortAvailable
 import com.raofflineproxy.data.AppDatabase
@@ -54,6 +59,16 @@ internal object HeadlessProxy {
         val wasRunning = ProxyService.isRunning(context)
         ProxyService.stop(context)
         if (!wasRunning) revertPatchedEmulatorConfigs(context)
+        if (PrefsConstants.loadWirelessDebuggingPatchingEnabled(context)) runThroughHelper(context, AdbSetupOperation.RestoreOnStop, emptyList())
+    }
+
+    /** The helper only answers off the main thread; boot runs on it, but no helper runs at boot. */
+    private fun runThroughHelper(context: Context, operation: AdbSetupOperation, emulators: List<Emulator>) {
+        if (Looper.getMainLooper().isCurrentThread) return
+        if (operation == AdbSetupOperation.RestoreOnStop && AdbPatchStore.loadAll(context).isEmpty()) return
+        val helper = AdbHelper.aliveClient(context) ?: return
+        val result = runCatching { AdbPatchRunner(context, helper).run(operation, emulators) }
+        Log.i(TAG, "helper ${operation.name}: ${result.map { it.success }.getOrElse { it::class.simpleName }}")
     }
 
     private fun startWithWirelessDebugging(
@@ -61,6 +76,8 @@ internal object HeadlessProxy {
         prefs: SharedPreferences,
         emulatorSupport: EmulatorSupport
     ): Boolean {
+        val unpatched = AdbEmulators.missing(context, emulatorSupport)
+        if (unpatched.isNotEmpty()) runThroughHelper(context, AdbSetupOperation.Patch, unpatched)
         val missing = AdbEmulators.missing(context, emulatorSupport)
         if (missing.isNotEmpty()) Log.w(TAG, "wireless debugging setup missing for ${missing.map { it.prefsId }}")
         val credentials = runBlocking { loadLoginCredentials(AppDatabase.getInstance(context)) }

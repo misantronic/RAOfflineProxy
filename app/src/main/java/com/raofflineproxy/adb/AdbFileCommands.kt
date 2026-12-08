@@ -10,6 +10,10 @@ private const val MAX_PPSSPP_PATH_LENGTH = 512
 private const val MAX_PPSSPP_PATH_SEGMENTS = 12
 private val STORAGE_ROOT_PATTERN = Regex("""^/storage/(emulated/0|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4})/(.+)$""")
 private val GAME_SETTINGS_NAME_PATTERN = Regex("""^[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,79}\.[Ii][Nn][Ii]$""")
+private val APK_PATH_PATTERN = Regex("""^/data/app/[A-Za-z0-9._~=+\-]+(/[A-Za-z0-9._~=+\-]+)?/base\.apk$""")
+internal const val HELPER_PROCESS_NAME = "raop_helper"
+internal const val HELPER_DIR = "/data/local/tmp/raofflineproxy"
+internal const val HELPER_KEY_PATH = "$HELPER_DIR/helper.key"
 
 internal enum class AdbConfigFile(
     val emulator: Emulator,
@@ -25,7 +29,24 @@ internal enum class AdbConfigFile(
     }
 }
 
+internal sealed class AdbTargetSpec {
+    abstract fun toTarget(): AdbFileTarget
+
+    data class Config(val file: AdbConfigFile, val packageName: String) : AdbTargetSpec() {
+        override fun toTarget() = AdbFileTarget.config(file, packageName)
+    }
+
+    data class Ppsspp(val packageName: String, val iniPath: String) : AdbTargetSpec() {
+        override fun toTarget() = AdbFileTarget.ppsspp(packageName, iniPath)
+    }
+
+    data class DolphinGameSettings(val packageName: String, val fileName: String) : AdbTargetSpec() {
+        override fun toTarget() = AdbFileTarget.dolphinGameSettings(packageName, fileName)
+    }
+}
+
 internal class AdbFileTarget private constructor(
+    val spec: AdbTargetSpec,
     val packageName: String,
     val path: String,
     val backupPath: String?,
@@ -33,27 +54,35 @@ internal class AdbFileTarget private constructor(
 ) {
     val tempPath: String get() = "$path.raofflineproxy-tmp"
 
+    override fun equals(other: Any?): Boolean = other is AdbFileTarget && other.spec == spec
+
+    override fun hashCode(): Int = spec.hashCode()
+
     companion object {
         fun config(file: AdbConfigFile, packageName: String): AdbFileTarget {
             requireAllowedPackage(packageName, file.emulator)
             val path = "${filesDir(packageName)}/${file.relativePath}"
-            return AdbFileTarget(packageName, path, "${path.substringBeforeLast('/')}/${file.backupName}")
+            val backup = "${path.substringBeforeLast('/')}/${file.backupName}"
+            return AdbFileTarget(AdbTargetSpec.Config(file, packageName), packageName, path, backup)
         }
 
         fun ppsspp(packageName: String, iniPath: String): AdbFileTarget {
             requireAllowedPackage(packageName, Emulator.Ppsspp)
             require(isValidPpssppIniPath(iniPath)) { "Invalid PPSSPP settings path" }
             val backup = "${iniPath.substringBeforeLast('/')}/${AdbConfigFile.Ppsspp.backupName}"
-            return AdbFileTarget(packageName, iniPath, backup, isCustomPath = true)
+            return AdbFileTarget(AdbTargetSpec.Ppsspp(packageName, iniPath), packageName, iniPath, backup, isCustomPath = true)
         }
 
         fun dolphinGameSettings(packageName: String, fileName: String): AdbFileTarget {
             requireAllowedPackage(packageName, Emulator.Dolphin)
             require(isValidGameSettingsName(fileName)) { "Invalid game settings file name" }
-            return AdbFileTarget(packageName, "${dolphinGameSettingsDir(packageName)}/$fileName", null)
+            val path = "${dolphinGameSettingsDir(packageName)}/$fileName"
+            return AdbFileTarget(AdbTargetSpec.DolphinGameSettings(packageName, fileName), packageName, path, null)
         }
     }
 }
+
+internal fun isValidApkPath(path: String): Boolean = APK_PATH_PATTERN.matches(path) && ".." !in path
 
 internal fun isValidGameSettingsName(name: String): Boolean = GAME_SETTINGS_NAME_PATTERN.matches(name)
 
@@ -165,6 +194,21 @@ internal sealed class AdbFileCommand {
                 "case \"\$s\" in /storage/emulated|/storage/self) continue;; esac; " +
                 "[ -d \"\$s\" ] && $search; done; true"
         }
+    }
+
+    /** Run over ADB only, never by the helper: starts the helper detached from the ADB session,
+     *  with the key from stdin in a file only the shell user can read. */
+    data class StartHelper(val apkPath: String, val port: Int, val mainClass: String) : AdbFileCommand() {
+        init {
+            require(isValidApkPath(apkPath)) { "Invalid APK path" }
+            require(port in 1024..65535) { "Invalid port" }
+            require(Regex("""^[A-Za-z0-9_.$]+$""").matches(mainClass)) { "Invalid class name" }
+        }
+
+        override fun render(): String =
+            "umask 077; pkill -x $HELPER_PROCESS_NAME; mkdir -p $HELPER_DIR && cat > $HELPER_KEY_PATH && " +
+                "(CLASSPATH=${quote(apkPath)} setsid app_process /system/bin --nice-name=$HELPER_PROCESS_NAME " +
+                "${quote(mainClass)} $port </dev/null >/dev/null 2>&1 &)"
     }
 
     companion object {
