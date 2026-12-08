@@ -31,7 +31,14 @@ def wireless_session(device, fake_ra, force_pairing: bool = False):
     finally:
         session.teardown()
         device.force_stop(SETTINGS_PACKAGE)
-        device.set_wireless_debugging(False)
+
+
+# Wireless debugging stays on between tests: each restart opens a new port, and an
+# emulator can keep announcing the old one only.
+@pytest.fixture(scope="module", autouse=True)
+def wireless_debugging_off_afterwards(device):
+    yield
+    device.set_wireless_debugging(False)
 
 
 @pytest.fixture
@@ -76,10 +83,11 @@ class TestWirelessDebugging:
 
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
 
-        wireless.device.set_wireless_debugging(False)
+        wireless.device.clear_logcat()
         wireless.tap_proxy_toggle(START_LABEL)
 
         wireless.wait_for_proxy_started()
+        assert "RAProxy/AdbSetup" not in wireless.device.logcat()
 
     def test_switching_the_feature_off_reverts_over_adb(self, wireless):
         start_with_adb_setup(wireless)

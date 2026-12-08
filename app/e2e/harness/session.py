@@ -175,13 +175,22 @@ class AndroidSession:
         self.device.write_app_file(APP_PACKAGE, PREFS_FILE, SEEDED_PREFS.replace("</map>", flags + "</map>"))
 
     def create_retroarch_files_dir(self) -> None:
-        self.device.adb.shell("am start -n %s" % RETROARCH_FILES_DIR_ACTIVITY)
-        wait_until(lambda: self.device.exists(RETROARCH_ADB_DIR), 30, message="RetroArch files folder")
+        started = self.device.adb.shell("am start -n %s" % RETROARCH_FILES_DIR_ACTIVITY, check=False)
+        try:
+            wait_until(lambda: self.device.exists(RETROARCH_ADB_DIR), 30, message="RetroArch files folder")
+        except AssertionError as error:
+            listing = self.device.adb.shell("ls -ld %s 2>&1" % RETROARCH_ADB_DIR, check=False)
+            logs = [line for line in self.device.logcat().splitlines() if "E2eStubEmulator" in line]
+            raise AssertionError(
+                "\n".join([str(error), started.stdout, started.stderr, listing.stdout] + logs[-10:])
+            ) from error
         # The app refuses to patch the config of a running emulator.
         self.device.force_stop(RETROARCH_PACKAGE)
 
     def enable_wireless_debugging(self) -> None:
         """Needs Wi-Fi, and Android asks once per network before it lets the setting stay on."""
+        if self.device.wireless_debugging_enabled():
+            return
         self.device.set_wireless_debugging(True)
 
         def enabled_after_consent():
