@@ -36,12 +36,13 @@ When it is done, you can turn off Wireless debugging again.
 ## How it works
 
 - **Start proxy** patches only the emulators that are not patched yet. After the first time, starting the proxy does not need Wireless debugging at all.
-- **The patch stays when you stop the proxy.** This way, you do not need Wireless debugging every time you play.
+- **Stop proxy undoes the patch if Wireless debugging is on.** Your emulators get their normal settings back, including hardcore mode. The next **Start proxy** then needs Wireless debugging again.
+- **If Wireless debugging is off, the patch stays when you stop the proxy.**
 - If you change the proxy port, the next **Start proxy** patches the emulators again.
 - **Turning the switch off** removes the patch from all emulators. Stop the proxy first and have Wireless debugging on.
 
 ::: warning
-While the patch is in place, the emulators send RetroAchievements traffic to RAOfflineProxy. If the proxy is not running, achievements will not work. Start the proxy before you play, or turn the switch off to go back to normal.
+While the patch is in place, the emulators send RetroAchievements traffic to RAOfflineProxy. If the proxy is not running, achievements will not work. Start the proxy before you play, or stop it with Wireless debugging on to go back to normal.
 :::
 
 ## Emulators

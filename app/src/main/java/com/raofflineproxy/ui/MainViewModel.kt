@@ -1182,10 +1182,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         safGrantTarget = null,
                         cfgCopyBackPath = null
                     )
-                    if (runtimeFailure == null && failedBroadcastRevert == null) {
-                        SnackbarManager.showMessage(str(R.string.proxy_stopped_success))
-                    } else {
+                    if (runtimeFailure != null || failedBroadcastRevert != null) {
                         SnackbarManager.showError(failedBroadcastRevert?.message ?: runtimeFailure?.message.orEmpty())
+                    } else if (AdbSetupService.canRestoreOnStop(app)) {
+                        AdbSetupService.restoreOnStop(app)
+                        SnackbarManager.showMessage(str(R.string.proxy_stopped_restoring))
+                    } else if (AdbPatchStore.loadAll(app).isNotEmpty()) {
+                        SnackbarManager.showMessage(str(R.string.proxy_stopped_patch_kept))
+                    } else {
+                        SnackbarManager.showMessage(str(R.string.proxy_stopped_success))
                     }
                     return@launch
                 }
@@ -2146,6 +2151,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!status.success) SnackbarManager.showError(status.message)
                 if (status.operation == AdbSetupOperation.Revert && status.success) {
                     checkCfgPatched(treeUri = loadSafUri())
+                }
+                if (status.operation == AdbSetupOperation.RestoreOnStop && status.success) {
+                    SnackbarManager.showMessage(status.message)
                 }
                 if (status.operation != AdbSetupOperation.Patch) return@collect
                 if (status.needsPpssppFolder) _events.tryEmit(MainUiEvent.ChooseAdbPpssppFolder)
