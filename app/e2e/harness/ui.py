@@ -88,6 +88,56 @@ class Ui:
             return dict(node.attrib)
         return None
 
+    def wait_for_attribute(self, name: str, value: str, timeout: float = 60.0) -> dict:
+        """For views that have no resource id, like drawer entries and system settings rows."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            root = self.dump()
+            for node in [] if root is None else root.iter("node"):
+                if (node.get(name) or "").casefold() == value.casefold():
+                    return dict(node.attrib)
+            time.sleep(1.0)
+        raise UiNotFound("view with %s=%r not found" % (name, value))
+
+    def scroll_to_text(self, text: str, swipes: int = 25) -> dict:
+        for _ in range(swipes):
+            try:
+                self.wait_for_attribute("text", text, timeout=3)
+                break
+            except UiNotFound:
+                self.swipe_up()
+        return self.wait_until_still("text", text)
+
+    def wait_until_still(self, name: str, value: str, timeout: float = 30.0) -> dict:
+        """Settings scrolls to a highlighted row late; a tap on the old spot can switch USB debugging off."""
+        deadline = time.time() + timeout
+        node = self.wait_for_attribute(name, value, timeout=5)
+        while time.time() < deadline:
+            time.sleep(2.0)
+            again = self.wait_for_attribute(name, value, timeout=5)
+            if again.get("bounds") == node.get("bounds"):
+                return again
+            node = again
+        raise UiNotFound("view with %s=%r never stopped moving" % (name, value))
+
+    def swipe_up(self) -> None:
+        root = self.dump()
+        bounds = None if root is None else BOUNDS.match(root[0].get("bounds", ""))
+        if bounds is None:
+            return
+        _left, _top, right, bottom = (int(value) for value in bounds.groups())
+        self.adb.shell(
+            "input swipe %d %d %d %d 1000" % (right // 2, bottom * 5 // 6, right // 2, bottom // 5)
+        )
+
+    def scroll_to(self, resource_id: str, swipes: int = 8) -> dict:
+        for _ in range(swipes):
+            node = self.find(resource_id)
+            if node is not None:
+                return node
+            self.swipe_up()
+        return self.wait_for(resource_id, timeout=5)
+
     def wait_for(
         self,
         resource_id: str,
