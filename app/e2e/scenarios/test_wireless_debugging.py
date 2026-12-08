@@ -17,6 +17,7 @@ from app.e2e.conftest import HOST_PROXY_PORT
 HARDCORE_KEY = "cheevos_hardcore_mode_enable"
 CUSTOM_HOST_KEY = "cheevos_custom_host"
 SETTINGS_PACKAGE = "com.android.settings"
+SHELL_DATA_ACCESS_SDK = 31
 
 
 @contextmanager
@@ -37,6 +38,8 @@ def wireless_session(device, fake_ra, force_pairing: bool = False):
 # emulator can keep announcing the old one only.
 @pytest.fixture(scope="module", autouse=True)
 def wireless_debugging_off_afterwards(device):
+    if device.sdk_int() < SHELL_DATA_ACCESS_SDK:
+        pytest.skip("the ADB shell of Android 11 cannot reach Android/data")
     yield
     device.set_wireless_debugging(False)
 
