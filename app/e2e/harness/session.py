@@ -31,6 +31,11 @@ RETROARCH_DIR = "/storage/emulated/0/RetroArch"
 RETROARCH_CFG = RETROARCH_DIR + "/retroarch.cfg"
 RETROARCH_BACKUP = RETROARCH_DIR + "/retroarch.raofflineproxy.cfg"
 
+# Where Wireless debugging patching looks: only the ADB shell can reach it.
+RETROARCH_ADB_DIR = "/storage/emulated/0/Android/data/com.retroarch/files"
+RETROARCH_ADB_CFG = RETROARCH_ADB_DIR + "/retroarch.cfg"
+RETROARCH_ADB_BACKUP = RETROARCH_ADB_DIR + "/retroarch.raofflineproxy.cfg"
+
 PROXY_PORT = 8080
 PROXY_VALUE = "127.0.0.1:%d" % PROXY_PORT
 PROXY_BASE = "http://" + PROXY_VALUE
@@ -153,6 +158,67 @@ class AndroidSession:
         self.device.write_app_file(APP_PACKAGE, PREFS_FILE, SEEDED_PREFS)
         self.device.remove(RETROARCH_BACKUP)
         self.seed_cfg(hardcore=hardcore)
+
+    def reset_for_wireless_debugging(self, force_pairing: bool = False) -> None:
+        """Wireless debugging switched on in the app, which gets no file access of its own."""
+        self.reset()
+        self.device.deny_all_files_access(APP_PACKAGE)
+        self.device.remove(RETROARCH_ADB_BACKUP)
+        self.device.write_file(RETROARCH_ADB_CFG, retroarch_cfg(hardcore=True))
+        flags = '    <boolean name="wireless_debugging_patching" value="true" />\n'
+        if force_pairing:
+            flags += '    <boolean name="e2e_force_adb_pairing" value="true" />\n'
+        self.device.write_app_file(APP_PACKAGE, PREFS_FILE, SEEDED_PREFS.replace("</map>", flags + "</map>"))
+
+    def enable_wireless_debugging(self) -> None:
+        """Needs Wi-Fi, and Android asks once per network before it lets the setting stay on."""
+        if self.device.wireless_debugging_enabled():
+            return
+        self.device.set_wireless_debugging(True)
+
+        def enabled_after_consent():
+            allow = self.ui.find("android:id/button1")
+            if allow is None:
+                if self.device.wireless_debugging_enabled():
+                    return True
+                self.device.reconnect_wifi()
+                self.device.set_wireless_debugging(True)
+                return False
+            always = self.ui.find("android:id/alwaysUse")
+            if always is not None and always.get("checked") != "true":
+                self.ui.tap(always)
+            self.ui.tap(allow)
+            return False
+
+        wait_until(enabled_after_consent, 90, message="Wireless debugging on")
+
+    def show_pairing_code(self) -> str:
+        """From Developer options to Android's pairing dialog, which has to stay open."""
+        self.ui.tap(self.ui.scroll_to_text("Wireless debugging"))
+        self.ui.tap(self.ui.scroll_to_text("Pair device with pairing code"))
+        return self.ui.wait_for("com.android.settings:id/pairing_code")["text"]
+
+    def enter_pairing_code(self, code: str) -> None:
+        """Types the code into the app's notification, the way a user has to."""
+        self.device.adb.shell("cmd statusbar expand-notifications")
+        self.ui.tap(self.ui.wait_for_attribute("text", "Enter pairing code"))
+        self.ui.wait_for("com.android.systemui:id/remote_input_text")
+        self.device.input_text(code)
+        self.ui.tap(self.ui.wait_for("com.android.systemui:id/remote_input_send", enabled=True))
+        self.device.adb.shell("cmd statusbar collapse")
+
+    def open_settings(self) -> None:
+        self.ui.tap(self.ui.wait_for_attribute("content-desc", "Open navigation drawer"))
+        self.ui.tap(self.ui.wait_for_attribute("text", "Settings"))
+
+    def adb_cfg(self) -> str:
+        return self.device.read_file(RETROARCH_ADB_CFG) or ""
+
+    def adb_cfg_value(self, key: str) -> str | None:
+        return cfg_value(self.adb_cfg(), key)
+
+    def adb_backup(self) -> str | None:
+        return self.device.read_file(RETROARCH_ADB_BACKUP)
 
     def seed_cfg(self, hardcore: bool) -> None:
         self.device.write_file(RETROARCH_CFG, retroarch_cfg(hardcore))

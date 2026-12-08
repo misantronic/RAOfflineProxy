@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import com.raofflineproxy.BuildConfig
+import com.raofflineproxy.PrefsConstants
 import com.raofflineproxy.R
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
@@ -43,6 +45,7 @@ private const val TAG = "RAProxy/AdbSetup"
 private const val CHANNEL_ID = "adb_setup"
 private const val NOTIFICATION_ID = 4120
 private const val KEY_PAIRING_CODE = "pairing_code"
+private const val KEY_E2E_FORCE_PAIRING = "e2e_force_adb_pairing"
 
 internal enum class AdbSetupOperation { Patch, Revert, RestoreOnStop }
 
@@ -63,6 +66,7 @@ class AdbSetupService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pairingCodes = Channel<String>(Channel.CONFLATED)
     private var job: Job? = null
+    private var pairingForced = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,6 +122,7 @@ class AdbSetupService : Service() {
         }
         statusFlow.value = AdbSetupStatus.Working(operation)
         while (pairingCodes.tryReceive().isSuccess) Unit
+        pairingForced = isPairingForced()
         job = scope.launch {
             val status = try {
                 withTimeoutOrNull(10.minutes) { run(operation, emulators) }
@@ -131,6 +136,11 @@ class AdbSetupService : Service() {
             finish(status)
         }
     }
+
+    // Emulators accept any ADB key, so e2e tests have to ask for the pairing step.
+    private fun isPairingForced(): Boolean =
+        BuildConfig.ADB_PAIRING_CAN_BE_FORCED &&
+            getSharedPreferences(PrefsConstants.PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_E2E_FORCE_PAIRING, false)
 
     private suspend fun run(operation: AdbSetupOperation, emulators: List<Emulator>): AdbSetupStatus.Finished {
         AdbHelper.aliveClient(this)?.let { helper ->
@@ -210,6 +220,7 @@ class AdbSetupService : Service() {
                 if (!isValidPairingCode(code)) {
                     notifyStep(getString(R.string.adb_setup_bad_code), askForCode = true)
                 } else if (pair(manager, pairingDiscovery.endpoint, code)) {
+                    pairingForced = false
                     failed.clear()
                     unreachableAt.clear()
                     notifyStep(getString(R.string.adb_setup_connecting))
@@ -224,8 +235,9 @@ class AdbSetupService : Service() {
 
     private enum class ConnectAttempt { Connected, NeedsPairing, Unreachable }
 
-    private fun tryConnect(manager: AppAdbConnectionManager, endpoint: AdbEndpoint): ConnectAttempt =
-        try {
+    private fun tryConnect(manager: AppAdbConnectionManager, endpoint: AdbEndpoint): ConnectAttempt {
+        if (pairingForced) return ConnectAttempt.NeedsPairing
+        return try {
             runCatching { manager.disconnect() }
             val ok = manager.connect(endpoint.host, endpoint.port) && manager.isConnected
             Log.i(TAG, "connect port=${endpoint.port} loopback=${endpoint.host == LOOPBACK_HOST} result=$ok")
@@ -240,6 +252,7 @@ class AdbSetupService : Service() {
             Log.i(TAG, "connect port=${endpoint.port} failed: ${e::class.simpleName}")
             ConnectAttempt.Unreachable
         }
+    }
 
     private suspend fun pair(manager: AppAdbConnectionManager, pairing: StateFlow<AdbEndpoint?>, code: String): Boolean {
         val endpoint = withTimeoutOrNull(15.seconds) { pairing.filterNotNull().first() } ?: run {

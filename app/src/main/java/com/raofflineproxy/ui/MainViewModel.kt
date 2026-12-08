@@ -13,6 +13,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import com.raofflineproxy.adb.AdbEmulators
+import com.raofflineproxy.adb.AdbHelper
 import com.raofflineproxy.adb.AdbPatchStore
 import com.raofflineproxy.adb.AdbRuntimeOverrides
 import com.raofflineproxy.adb.AdbSetupOperation
@@ -2092,6 +2093,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (AdbPatchStore.loadAll(app).isEmpty()) {
             PrefsConstants.saveWirelessDebuggingPatchingEnabled(app, false)
+            viewModelScope.launch(Dispatchers.IO) { AdbHelper.stop(app) }
             _state.value = _state.value.copy(wirelessDebuggingEnabled = false)
             checkCfgPatched(treeUri = loadSafUri())
             return

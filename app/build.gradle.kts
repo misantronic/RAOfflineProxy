@@ -26,6 +26,7 @@ android {
         buildConfigField("String", "RA_HOST", "\"https://retroachievements.org\"")
         buildConfigField("String", "RA_MEDIA_HOST", "\"https://media.retroachievements.org\"")
         buildConfigField("String", "USAGE_STATS_URL", "\"https://ud63psmdb5.execute-api.eu-central-1.amazonaws.com/usage/ping\"")
+        buildConfigField("boolean", "ADB_PAIRING_CAN_BE_FORCED", "false")
     }
 
     signingConfigs {
@@ -53,6 +54,7 @@ android {
             buildConfigField("String", "RA_HOST", "\"$e2eRaHost\"")
             buildConfigField("String", "RA_MEDIA_HOST", "\"$e2eRaHost\"")
             buildConfigField("String", "USAGE_STATS_URL", "\"$e2eRaHost/usage/ping\"")
+            buildConfigField("boolean", "ADB_PAIRING_CAN_BE_FORCED", "true")
         }
     }
 
