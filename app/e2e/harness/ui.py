@@ -102,10 +102,23 @@ class Ui:
     def scroll_to_text(self, text: str, swipes: int = 25) -> dict:
         for _ in range(swipes):
             try:
-                return self.wait_for_attribute("text", text, timeout=3)
+                self.wait_for_attribute("text", text, timeout=3)
+                break
             except UiNotFound:
                 self.swipe_up()
-        return self.wait_for_attribute("text", text, timeout=3)
+        return self.wait_until_still("text", text)
+
+    def wait_until_still(self, name: str, value: str, timeout: float = 30.0) -> dict:
+        """Settings scrolls to a highlighted row late; a tap on the old spot can switch USB debugging off."""
+        deadline = time.time() + timeout
+        node = self.wait_for_attribute(name, value, timeout=5)
+        while time.time() < deadline:
+            time.sleep(2.0)
+            again = self.wait_for_attribute(name, value, timeout=5)
+            if again.get("bounds") == node.get("bounds"):
+                return again
+            node = again
+        raise UiNotFound("view with %s=%r never stopped moving" % (name, value))
 
     def swipe_up(self) -> None:
         root = self.dump()
