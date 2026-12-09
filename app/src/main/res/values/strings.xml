@@ -35,6 +35,8 @@
     <string name="proxy_started_success">Proxy started successfully.</string>
     <string name="proxy_started_with_notice">Proxy started. %1$s</string>
     <string name="proxy_stopped_success">Proxy stopped.</string>
+    <string name="proxy_stopped_restoring">Proxy stopped. Restoring emulator settings…</string>
+    <string name="proxy_stopped_patch_kept">Proxy stopped. The emulators still use the proxy. After a restart, Wireless debugging is needed once: turn it on, then start and stop the proxy again.</string>
     <string name="permission_control_proxy_label">control RAOfflineProxy</string>
     <string name="permission_control_proxy_description">start and stop the RAOfflineProxy proxy</string>
     <string name="permission_read_awards_label">read your RAOfflineProxy achievements</string>
@@ -425,7 +427,7 @@
     <string name="manual_credentials_invalid">RetroAchievements login failed. Check your username and password.</string>
     <string name="home_wireless_debugging_button">Open Settings</string>
     <string name="adb_setup_settings_label">Use Wireless debugging</string>
-    <string name="adb_setup_settings_caption">For devices where Android blocks access to emulator settings (RetroArch, Dolphin, PPSSPP). On Start proxy, RAOfflineProxy uses Android\'s wireless debugging once to point the emulators at the proxy. The change stays when the proxy stops. Turn this off to undo it.</string>
+    <string name="adb_setup_settings_caption">For devices where Android blocks access to emulator settings (RetroArch, Dolphin, PPSSPP). After each restart, the first Start proxy uses Android\'s wireless debugging once (Wi-Fi must be on). Until the next restart, starting and stopping the proxy then works without Wi-Fi, just like on other devices. Turn this off to undo all changes.</string>
     <string name="adb_setup_status_none">Not set up yet. It starts when you start the proxy.</string>
     <string name="adb_setup_status_active">%1$s use the proxy at %2$s.</string>
     <string name="adb_setup_status_port_changed">The proxy port changed for %1$s. Start the proxy to set it up again.</string>
@@ -448,6 +450,10 @@
     <string name="adb_setup_connecting">Paired. Connecting…</string>
     <string name="adb_setup_patching">Connected. Updating emulator settings…</string>
     <string name="adb_setup_patch_done">Done. %1$s now use the proxy at %2$s. You can turn off Wireless debugging.</string>
+    <string name="adb_setup_restoring">Restoring emulator settings through Wireless debugging…</string>
+    <string name="adb_setup_restore_done">Proxy stopped. Emulator settings restored.</string>
+    <string name="adb_setup_restore_unreachable">Could not connect to Wireless debugging. The emulators still use the proxy. To undo it, turn off \"Use Wireless debugging\" in Settings.</string>
+    <string name="adb_setup_restore_failed">Emulator settings not restored. %1$s</string>
     <string name="adb_setup_revert_done">Done. The emulators no longer use the proxy. You can turn off Wireless debugging.</string>
     <string name="adb_setup_patch_skipped">%1$s skipped: no settings file yet. Start it once, close it, then start the proxy again with Wireless debugging on.</string>
     <string name="adb_setup_ppsspp_not_found">PPSSPP skipped: its settings file was not found.</string>

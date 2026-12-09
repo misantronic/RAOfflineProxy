@@ -18,6 +18,7 @@ HARDCORE_KEY = "cheevos_hardcore_mode_enable"
 CUSTOM_HOST_KEY = "cheevos_custom_host"
 SETTINGS_PACKAGE = "com.android.settings"
 SHELL_DATA_ACCESS_SDK = 31
+HELPER_PROCESS = "raop_helper"
 
 
 @contextmanager
@@ -66,6 +67,10 @@ def wait_for_adb_setup(session: AndroidSession) -> None:
         raise AssertionError("%s\n%s" % (error, "\n".join(lines[-40:]))) from error
 
 
+def helper_running(session: AndroidSession) -> bool:
+    return session.device.adb.shell("pidof %s" % HELPER_PROCESS, check=False).stdout.strip() != ""
+
+
 def start_with_adb_setup(session: AndroidSession) -> None:
     session.tap_proxy_toggle(START_LABEL)
     session.tap_dialog_button(2, "Cancel")
@@ -80,36 +85,47 @@ class TestWirelessDebugging:
         assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
         assert wireless.adb_backup() == retroarch_cfg(hardcore=True)
 
-    def test_patch_survives_stop_and_the_next_start_needs_no_adb(self, wireless):
+    def test_stop_restores_and_start_patches_through_the_helper(self, wireless):
         start_with_adb_setup(wireless)
-        wireless.stop_proxy()
-
-        assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
+        assert helper_running(wireless)
 
         wireless.device.clear_logcat()
+        wireless.stop_proxy()
+
+        wait_until(
+            lambda: wireless.adb_cfg_value(CUSTOM_HOST_KEY) == "",
+            60,
+            message="retroarch.cfg restored on stop",
+        )
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
+
         wireless.tap_proxy_toggle(START_LABEL)
 
         wireless.wait_for_proxy_started()
+        assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
         assert "RAProxy/AdbSetup" not in wireless.device.logcat()
 
-    def test_switching_the_feature_off_reverts_over_adb(self, wireless):
+    def test_switching_the_feature_off_restores_and_stops_the_helper(self, wireless):
         start_with_adb_setup(wireless)
         wireless.stop_proxy()
+        wait_until(
+            lambda: wireless.adb_cfg_value(CUSTOM_HOST_KEY) == "",
+            60,
+            message="retroarch.cfg restored on stop",
+        )
         wireless.open_settings()
 
         wireless.ui.tap(wireless.ui.scroll_to("cb_wireless_debugging"))
 
         wait_until(
-            lambda: wireless.adb_cfg_value(CUSTOM_HOST_KEY) == "",
-            120,
-            message="retroarch.cfg reverted",
-        )
-        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
-        wait_until(
             lambda: 'name="wireless_debugging_patching" value="false"' in wireless.prefs(),
             30,
             message="Wireless debugging patching switched off",
         )
+        assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == ""
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
+        wait_until(lambda: not helper_running(wireless), 30, message="helper stopped")
 
 
 class TestWirelessDebuggingPairing:

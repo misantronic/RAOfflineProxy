@@ -13,6 +13,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import com.raofflineproxy.adb.AdbEmulators
+import com.raofflineproxy.adb.AdbHelper
 import com.raofflineproxy.adb.AdbPatchStore
 import com.raofflineproxy.adb.AdbRuntimeOverrides
 import com.raofflineproxy.adb.AdbSetupOperation
@@ -1182,10 +1183,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         safGrantTarget = null,
                         cfgCopyBackPath = null
                     )
-                    if (runtimeFailure == null && failedBroadcastRevert == null) {
+                    if (runtimeFailure != null || failedBroadcastRevert != null) {
+                        SnackbarManager.showError(failedBroadcastRevert?.message ?: runtimeFailure?.message.orEmpty())
+                    } else if (AdbPatchStore.loadAll(app).isEmpty()) {
                         SnackbarManager.showMessage(str(R.string.proxy_stopped_success))
                     } else {
-                        SnackbarManager.showError(failedBroadcastRevert?.message ?: runtimeFailure?.message.orEmpty())
+                        viewModelScope.launch { restoreAdbPatchAfterStop() }
                     }
                     return@launch
                 }
@@ -2090,13 +2093,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (AdbPatchStore.loadAll(app).isEmpty()) {
             PrefsConstants.saveWirelessDebuggingPatchingEnabled(app, false)
+            viewModelScope.launch(Dispatchers.IO) { AdbHelper.stop(app) }
             _state.value = _state.value.copy(wirelessDebuggingEnabled = false)
             checkCfgPatched(treeUri = loadSafUri())
             return
         }
-        if (!notificationsAllowed()) return
-        AdbSetupService.revert(app)
-        if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
+        viewModelScope.launch {
+            if (AdbSetupService.runWithHelper(app, AdbSetupOperation.Revert, emptyList())) return@launch
+            if (!notificationsAllowed()) return@launch
+            AdbSetupService.revert(app)
+            if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
+        }
+    }
+
+    private suspend fun restoreAdbPatchAfterStop() {
+        val app = getApplication<Application>()
+        if (AdbSetupService.runWithHelper(app, AdbSetupOperation.RestoreOnStop, emptyList())) return
+        if (AdbSetupService.canRestoreOnStop(app)) {
+            AdbSetupService.restoreOnStop(app)
+            SnackbarManager.showMessage(str(R.string.proxy_stopped_restoring))
+        } else {
+            SnackbarManager.showMessage(str(R.string.proxy_stopped_patch_kept))
+        }
     }
 
     private fun enableWirelessDebugging() {
@@ -2126,11 +2144,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val retrySkipped = skipped.isNotEmpty() && AdbSetupService.isWirelessDebuggingOn(app)
         if (missing.isEmpty() && !retrySkipped) return false
         pendingProxyStart = false
-        if (!notificationsAllowed()) return true
         pendingAdbProxyStart = true
-        AdbSetupService.patch(app, missing + skipped)
-        if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
+        viewModelScope.launch { patchThroughHelperOrService(missing + skipped) }
         return true
+    }
+
+    private suspend fun patchThroughHelperOrService(emulators: List<Emulator>) {
+        val app = getApplication<Application>()
+        if (AdbSetupService.runWithHelper(app, AdbSetupOperation.Patch, emulators)) return
+        if (!notificationsAllowed()) {
+            pendingAdbProxyStart = false
+            return
+        }
+        AdbSetupService.patch(app, emulators)
+        if (!AdbPatchStore.wasPaired(app)) _events.tryEmit(MainUiEvent.ShowWirelessDebuggingInstructions)
     }
 
     private fun observeAdbSetup() {
@@ -2146,6 +2173,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!status.success) SnackbarManager.showError(status.message)
                 if (status.operation == AdbSetupOperation.Revert && status.success) {
                     checkCfgPatched(treeUri = loadSafUri())
+                }
+                if (status.operation == AdbSetupOperation.RestoreOnStop && status.success) {
+                    SnackbarManager.showMessage(status.message)
                 }
                 if (status.operation != AdbSetupOperation.Patch) return@collect
                 if (status.needsPpssppFolder) _events.tryEmit(MainUiEvent.ChooseAdbPpssppFolder)
@@ -2172,8 +2202,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         AdbPatchStore.savePpssppFolderPaths(app, paths)
-        if (AdbSetupService.isRunning() || !notificationsAllowed()) return
-        AdbSetupService.patch(app, listOf(Emulator.Ppsspp))
+        if (AdbSetupService.isRunning()) return
+        viewModelScope.launch { patchThroughHelperOrService(listOf(Emulator.Ppsspp)) }
     }
 
     fun saveManualLoginCredentials(username: String, password: String) {

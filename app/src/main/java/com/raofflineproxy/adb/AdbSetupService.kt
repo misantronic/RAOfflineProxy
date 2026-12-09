@@ -17,14 +17,10 @@ import android.util.Log
 import com.raofflineproxy.BuildConfig
 import com.raofflineproxy.PrefsConstants
 import com.raofflineproxy.R
-import com.raofflineproxy.data.AppDatabase
-import com.raofflineproxy.proxy.loadLoginCredentials
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
-import com.raofflineproxy.proxyValue
 import com.raofflineproxy.ui.Emulator
 import com.raofflineproxy.ui.MainActivity
-import com.raofflineproxy.ui.resolveInstalledPackage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +36,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -50,7 +47,7 @@ private const val NOTIFICATION_ID = 4120
 private const val KEY_PAIRING_CODE = "pairing_code"
 private const val KEY_E2E_FORCE_PAIRING = "e2e_force_adb_pairing"
 
-internal enum class AdbSetupOperation { Patch, Revert }
+internal enum class AdbSetupOperation { Patch, Revert, RestoreOnStop }
 
 internal sealed class AdbSetupStatus {
     data object Idle : AdbSetupStatus()
@@ -77,6 +74,7 @@ class AdbSetupService : Service() {
         when (intent?.action) {
             ACTION_PATCH -> begin(AdbSetupOperation.Patch, emulatorsFrom(intent))
             ACTION_REVERT -> begin(AdbSetupOperation.Revert, emptyList())
+            ACTION_RESTORE_ON_STOP -> begin(AdbSetupOperation.RestoreOnStop, emptyList())
             ACTION_PAIRING_CODE -> {
                 val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_PAIRING_CODE)?.toString().orEmpty()
                 if (job?.isActive == true) {
@@ -110,7 +108,9 @@ class AdbSetupService : Service() {
         currentOperation = operation
         ensureChannel()
         val paired = AdbPatchStore.wasPaired(this)
-        val notification = if (paired) {
+        val notification = if (operation == AdbSetupOperation.RestoreOnStop) {
+            buildNotification(getString(R.string.adb_setup_restoring), askForCode = false)
+        } else if (paired) {
             buildNotification(getString(R.string.adb_setup_reconnecting), askForCode = false)
         } else {
             buildNotification(getString(R.string.adb_setup_waiting), askForCode = true)
@@ -143,6 +143,9 @@ class AdbSetupService : Service() {
             getSharedPreferences(PrefsConstants.PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_E2E_FORCE_PAIRING, false)
 
     private suspend fun run(operation: AdbSetupOperation, emulators: List<Emulator>): AdbSetupStatus.Finished {
+        AdbHelper.aliveClient(this)?.let { helper ->
+            return AdbPatchRunner(this, helper).run(operation, emulators)
+        }
         val keys = AdbKeyMaterial.loadOrCreate(adbKeyDirectory(this))
         val manager = AppAdbConnectionManager(keys)
         val connectDiscovery = AdbServiceDiscovery(this, AdbServiceDiscovery.CONNECT)
@@ -150,12 +153,20 @@ class AdbSetupService : Service() {
         connectDiscovery.start()
         pairingDiscovery.start()
         try {
-            connect(manager, connectDiscovery, pairingDiscovery)
-            notifyStep(getString(R.string.adb_setup_patching))
-            return when (operation) {
-                AdbSetupOperation.Patch -> patch(manager, emulators)
-                AdbSetupOperation.Revert -> revert(manager)
+            if (operation == AdbSetupOperation.RestoreOnStop) {
+                val connected = withTimeoutOrNull(RESTORE_CONNECT_TIMEOUT) {
+                    connect(manager, connectDiscovery, pairingDiscovery, interactive = false)
+                } == true
+                if (!connected) {
+                    return AdbSetupStatus.Finished(operation, false, getString(R.string.adb_setup_restore_unreachable))
+                }
+            } else {
+                connect(manager, connectDiscovery, pairingDiscovery, interactive = true)
             }
+            notifyStep(getString(R.string.adb_setup_patching))
+            val adbShell = AdbConnectionShell(manager)
+            if (operation != AdbSetupOperation.Revert) AdbHelper.launch(this, adbShell)
+            return AdbPatchRunner(this, adbShell).run(operation, emulators)
         } finally {
             connectDiscovery.stop()
             pairingDiscovery.stop()
@@ -166,8 +177,9 @@ class AdbSetupService : Service() {
     private suspend fun connect(
         manager: AppAdbConnectionManager,
         connectDiscovery: AdbServiceDiscovery,
-        pairingDiscovery: AdbServiceDiscovery
-    ) {
+        pairingDiscovery: AdbServiceDiscovery,
+        interactive: Boolean
+    ): Boolean {
         val failed = mutableSetOf<AdbEndpoint>()
         val unreachableAt = mutableMapOf<AdbEndpoint, Long>()
         val startedAt = System.currentTimeMillis()
@@ -183,15 +195,20 @@ class AdbSetupService : Service() {
                 when (tryConnect(manager, endpoint)) {
                     ConnectAttempt.Connected -> {
                         AdbPatchStore.markPaired(this)
-                        return
+                        return true
                     }
                     ConnectAttempt.NeedsPairing -> {
+                        if (!interactive) return false
                         askedToEnable = true
                         failed += endpoint
                         notifyStep(getString(R.string.adb_setup_needs_pairing), askForCode = true)
                     }
                     ConnectAttempt.Unreachable -> unreachableAt[endpoint] = System.currentTimeMillis()
                 }
+            }
+            if (!interactive) {
+                delay(500)
+                continue
             }
             if (!askedToEnable && AdbPatchStore.wasPaired(this) && System.currentTimeMillis() - startedAt > 3000) {
                 askedToEnable = true
@@ -213,6 +230,7 @@ class AdbSetupService : Service() {
             }
             delay(500)
         }
+        return false
     }
 
     private enum class ConnectAttempt { Connected, NeedsPairing, Unreachable }
@@ -247,73 +265,6 @@ class AdbSetupService : Service() {
             Log.w(TAG, "pair failed: ${e::class.simpleName}: ${e.message}")
             false
         }
-    }
-
-    private suspend fun patch(manager: AppAdbConnectionManager, emulators: List<Emulator>): AdbSetupStatus.Finished {
-        val proxy = proxyValue(this)
-        val patcher = AdbConfigPatcher(AdbConnectionShell(manager))
-        val credentials = if (Emulator.Dolphin in emulators) {
-            loadLoginCredentials(AppDatabase.getInstance(this))
-        } else {
-            null
-        }
-        val patched = mutableListOf<Emulator>()
-        val skipped = mutableListOf<Emulator>()
-        for (emulator in emulators) {
-            val previous = AdbPatchStore.load(this, emulator)
-            val installed = resolveInstalledPackage(this, emulator.packageCandidates)
-            val knownPaths = if (emulator == Emulator.Ppsspp) AdbPatchStore.ppssppFolderPaths(this) else emptyList()
-            val result = patcher.patch(emulator, listOfNotNull(installed), proxy, credentials, previous, knownPaths)
-            Log.i(TAG, "patch ${emulator.prefsId} outcome=${result.outcome} pkg=${result.packageName} step=${result.failedStep} games=${result.gameSettings.size}")
-            if (result.outcome == AdbCfgOutcome.CfgNotFound) {
-                AdbPatchStore.setSkipped(this, emulator, true)
-                skipped += emulator
-                continue
-            }
-            if (!result.success) {
-                return AdbSetupStatus.Finished(AdbSetupOperation.Patch, false, failureMessage(emulator, result))
-            }
-            AdbPatchStore.setSkipped(this, emulator, false)
-            AdbPatchStore.save(this, emulator, AdbPatchState.afterPatch(emulator, previous, result, proxy))
-            patched += emulator
-        }
-        val needsPpssppFolder = Emulator.Ppsspp in skipped
-        val notice = listOfNotNull(
-            skipped.filter { it != Emulator.Ppsspp }.takeIf { it.isNotEmpty() }?.let { list ->
-                getString(R.string.adb_setup_patch_skipped, list.joinToString { it.displayName })
-            },
-            getString(R.string.adb_setup_ppsspp_not_found).takeIf { needsPpssppFolder }
-        ).joinToString(" ").ifEmpty { null }
-        val done = patched.takeIf { it.isNotEmpty() }?.let { list ->
-            getString(R.string.adb_setup_patch_done, list.joinToString { it.displayName }, proxy)
-        }
-        val message = listOfNotNull(done, notice).joinToString(" ")
-        return AdbSetupStatus.Finished(AdbSetupOperation.Patch, true, message, notice, needsPpssppFolder)
-    }
-
-    private fun revert(manager: AppAdbConnectionManager): AdbSetupStatus.Finished {
-        val patcher = AdbConfigPatcher(AdbConnectionShell(manager))
-        var failure: String? = null
-        for (state in AdbPatchStore.loadAll(this)) {
-            val result = patcher.revert(state)
-            Log.i(TAG, "revert ${state.emulator.prefsId} outcome=${result.outcome} step=${result.failedStep} games=${result.gameSettings.size}")
-            if (result.success || result.outcome == AdbCfgOutcome.CfgNotFound) {
-                AdbPatchStore.save(this, state.emulator, null)
-            } else {
-                AdbPatchStore.save(this, state.emulator, state.copy(gameSettings = result.gameSettings))
-                if (failure == null) failure = failureMessage(state.emulator, result)
-            }
-        }
-        if (failure != null) return AdbSetupStatus.Finished(AdbSetupOperation.Revert, false, failure)
-        AdbPatchStore.clearSkipped(this)
-        PrefsConstants.saveWirelessDebuggingPatchingEnabled(this, false)
-        return AdbSetupStatus.Finished(AdbSetupOperation.Revert, true, getString(R.string.adb_setup_revert_done))
-    }
-
-    private fun failureMessage(emulator: Emulator, result: AdbCfgResult): String = when (result.outcome) {
-        AdbCfgOutcome.EmulatorRunning -> getString(R.string.adb_setup_emulator_running, emulator.displayName)
-        AdbCfgOutcome.CfgNotFound -> getString(R.string.adb_setup_cfg_not_found, emulator.displayName)
-        else -> getString(R.string.adb_setup_write_failed, emulator.displayName, result.failedStep ?: result.outcome.name)
     }
 
     private fun finish(status: AdbSetupStatus.Finished) {
@@ -393,9 +344,11 @@ class AdbSetupService : Service() {
     companion object {
         private const val ACTION_PATCH = "com.raofflineproxy.adb.PATCH"
         private const val ACTION_REVERT = "com.raofflineproxy.adb.REVERT"
+        private const val ACTION_RESTORE_ON_STOP = "com.raofflineproxy.adb.RESTORE_ON_STOP"
         private const val ACTION_PAIRING_CODE = "com.raofflineproxy.adb.PAIRING_CODE"
         private const val ACTION_CANCEL = "com.raofflineproxy.adb.CANCEL"
         private const val EXTRA_EMULATORS = "emulators"
+        private val RESTORE_CONNECT_TIMEOUT = 20.seconds
 
         private val statusFlow = MutableStateFlow<AdbSetupStatus>(AdbSetupStatus.Idle)
         internal val status: StateFlow<AdbSetupStatus> = statusFlow
@@ -416,6 +369,32 @@ class AdbSetupService : Service() {
 
         internal fun revert(context: Context) {
             context.startForegroundService(Intent(context, AdbSetupService::class.java).setAction(ACTION_REVERT))
+        }
+
+        internal fun canRestoreOnStop(context: Context): Boolean =
+            !isRunning() && isWirelessDebuggingOn(context) && AdbPatchStore.wasPaired(context) &&
+                AdbPatchStore.loadAll(context).isNotEmpty()
+
+        /** Runs the operation in this process through the helper, without Wi-Fi or a notification.
+         *  Returns false when no helper is running, so the caller falls back to the service. */
+        internal suspend fun runWithHelper(context: Context, operation: AdbSetupOperation, emulators: List<Emulator>): Boolean {
+            if (isRunning()) return false
+            statusFlow.value = AdbSetupStatus.Working(operation)
+            val finished = withContext(Dispatchers.IO) {
+                val helper = AdbHelper.aliveClient(context) ?: return@withContext null
+                try {
+                    AdbPatchRunner(context, helper).run(operation, emulators)
+                } catch (e: Exception) {
+                    Log.w(TAG, "helper ${operation.name} failed: ${e::class.simpleName}: ${e.message}")
+                    AdbSetupStatus.Finished(operation, false, context.getString(R.string.adb_setup_error, e::class.simpleName))
+                }
+            }
+            statusFlow.value = finished ?: AdbSetupStatus.Idle
+            return finished != null
+        }
+
+        internal fun restoreOnStop(context: Context) {
+            context.startForegroundService(Intent(context, AdbSetupService::class.java).setAction(ACTION_RESTORE_ON_STOP))
         }
     }
 }

@@ -17,6 +17,7 @@ MAIN_ACTIVITY = APP_PACKAGE + "/.ui.MainActivity"
 PROXY_SERVICE = ".service.ProxyService"
 PROXY_NOTIFICATION_ID = 1
 PREFS_FILE = "shared_prefs/ra_proxy_prefs.xml"
+HELPER_PROCESS = "raop_helper"
 
 CONFIG_URI = "content://%s.config" % APP_PACKAGE
 CLIENT_PACKAGE = "com.raofflineproxy.e2e.client"
@@ -163,6 +164,8 @@ class AndroidSession:
         """Wireless debugging switched on in the app, which gets no file access of its own."""
         self.reset()
         self.device.deny_all_files_access(APP_PACKAGE)
+        # A helper from an earlier test would still answer pidof after this test stopped its own.
+        self.device.adb.shell("kill $(pidof %s)" % HELPER_PROCESS, check=False)
         self.device.remove(RETROARCH_ADB_BACKUP)
         self.device.write_file(RETROARCH_ADB_CFG, retroarch_cfg(hardcore=True))
         flags = '    <boolean name="wireless_debugging_patching" value="true" />\n'

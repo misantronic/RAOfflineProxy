@@ -12,7 +12,7 @@ If the normal [emulator patching](/cfg-patching) works on your device, you do no
 
 - Android 11 or newer
 - **Developer options** turned on (Settings > About phone > tap **Build number** 7 times; the exact place depends on your device)
-- A Wi-Fi connection while patching. Android only allows Wireless debugging on Wi-Fi. The network does not need internet.
+- A Wi-Fi connection once after each restart of the device. Android only allows Wireless debugging on Wi-Fi. The network does not need internet.
 - Notifications allowed for RAOfflineProxy. You type the pairing code into its notification.
 - Your RetroAchievements login in the app. In this mode RAOfflineProxy cannot read the login from the emulator, so it asks for your username and password once. Only the resulting token is stored.
 
@@ -31,17 +31,20 @@ The first time, the app shows short instructions and a notification:
 
 RAOfflineProxy then patches the emulators and starts the proxy by itself. Pairing is needed only once. Later, the app connects without a code as long as Wireless debugging is on.
 
-When it is done, you can turn off Wireless debugging again.
+When it is done, you can turn off Wireless debugging and Wi-Fi again.
 
 ## How it works
 
-- **Start proxy** patches only the emulators that are not patched yet. After the first time, starting the proxy does not need Wireless debugging at all.
-- **The patch stays when you stop the proxy.** This way, you do not need Wireless debugging every time you play.
+The first time RAOfflineProxy connects through Wireless debugging after a restart, it starts a small helper in the background. The helper keeps the access until the device restarts, also without Wi-Fi. So after that first connection, the proxy works just like on devices that do not need Wireless debugging:
+
+- **Start proxy** patches the emulators.
+- **Stop proxy** gives them their normal settings back, including hardcore mode.
+- **After a restart**, the first **Start proxy** needs Wi-Fi and Wireless debugging once. If that is not possible, the patch from before stays in place when you stop the proxy, until the next time you are on Wi-Fi.
 - If you change the proxy port, the next **Start proxy** patches the emulators again.
-- **Turning the switch off** removes the patch from all emulators. Stop the proxy first and have Wireless debugging on.
+- **Turning the switch off** removes the patch from all emulators and stops the helper. Stop the proxy first.
 
 ::: warning
-While the patch is in place, the emulators send RetroAchievements traffic to RAOfflineProxy. If the proxy is not running, achievements will not work. Start the proxy before you play, or turn the switch off to go back to normal.
+While the patch is in place, the emulators send RetroAchievements traffic to RAOfflineProxy. If the proxy is not running, achievements will not work. This can only happen when you stop the proxy after a restart without Wi-Fi. Start the proxy before you play, or start and stop it once on Wi-Fi to go back to normal.
 :::
 
 ## Emulators
@@ -72,7 +75,9 @@ If you have never started PPSSPP, there is no settings file yet. Start PPSSPP on
 
 RAOfflineProxy only runs a small, fixed set of file commands over Wireless debugging: check if the emulator is running, read the settings file, save a backup, write the new file and check it. It cannot run other commands, and it only writes to the settings files listed above.
 
-The connection is used only while patching. You can turn Wireless debugging off right after.
+The background helper follows the same rules. It only accepts these file commands, checks every path again, and only answers RAOfflineProxy (each request needs a random key that only the app knows). It stops when you turn the switch off, when you uninstall the app, and when the device restarts.
+
+You can turn Wireless debugging off right after patching.
 
 ## Troubleshooting
 
