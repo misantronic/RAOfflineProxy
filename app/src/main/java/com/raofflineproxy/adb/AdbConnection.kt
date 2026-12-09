@@ -97,7 +97,9 @@ internal class AdbServiceDiscovery(context: Context, private val serviceType: St
     private var resolving = false
     private var running = false
 
-    private val discoveryListener = object : NsdManager.DiscoveryListener {
+    private var discoveryListener: NsdManager.DiscoveryListener? = null
+
+    private fun newDiscoveryListener() = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(type: String) = Unit
         override fun onDiscoveryStopped(type: String) = Unit
         override fun onStartDiscoveryFailed(type: String, errorCode: Int) {
@@ -115,20 +117,34 @@ internal class AdbServiceDiscovery(context: Context, private val serviceType: St
     }
 
     fun start() {
-        synchronized(this) {
+        val listener = synchronized(this) {
             if (running) return
             running = true
+            newDiscoveryListener().also { discoveryListener = it }
         }
-        nsd.discoverServices("_$serviceType._tcp", NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        nsd.discoverServices("_$serviceType._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     fun stop() {
-        synchronized(this) {
+        val listener = synchronized(this) {
             if (!running) return
             running = false
             pending.clear()
+            discoveryListener.also { discoveryListener = null }
+        } ?: return
+        runCatching { nsd.stopServiceDiscovery(listener) }
+    }
+
+    /** Forgets what was found and asks the network again. Newer Android versions keep answering
+     *  with a cached port after Wireless debugging restarted on a new one. */
+    fun restart() {
+        stop()
+        synchronized(this) {
+            resolved.clear()
+            publish()
         }
-        runCatching { nsd.stopServiceDiscovery(discoveryListener) }
+        Log.i(TAG, "mdns $serviceType restarted")
+        start()
     }
 
     private fun enqueue(info: NsdServiceInfo) {

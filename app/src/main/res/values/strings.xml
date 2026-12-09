@@ -427,7 +427,7 @@
     <string name="manual_credentials_invalid">RetroAchievements login failed. Check your username and password.</string>
     <string name="home_wireless_debugging_button">Open Settings</string>
     <string name="adb_setup_settings_label">Use Wireless debugging</string>
-    <string name="adb_setup_settings_caption">For devices where Android blocks access to emulator settings (RetroArch, Dolphin, PPSSPP). After each restart, the first Start proxy uses Android\'s wireless debugging once (Wi-Fi must be on). Until the next restart, starting and stopping the proxy then works without Wi-Fi, just like on other devices. Turn this off to undo all changes.</string>
+    <string name="adb_setup_settings_caption">For devices where Android blocks access to emulator settings (RetroArch, Dolphin, PPSSPP). Uses Android\'s Wireless debugging. After each restart, the first Start proxy needs Wi-Fi: the app turns Wireless debugging on for a moment by itself. Until the next restart, starting and stopping the proxy then works without Wi-Fi, just like on other devices. Turn this off to undo all changes.</string>
     <string name="adb_setup_status_none">Not set up yet. It starts when you start the proxy.</string>
     <string name="adb_setup_status_active">%1$s use the proxy at %2$s.</string>
     <string name="adb_setup_status_port_changed">The proxy port changed for %1$s. Start the proxy to set it up again.</string>
@@ -441,6 +441,8 @@
     <string name="adb_setup_channel">Wireless debugging setup</string>
     <string name="adb_setup_title">Emulator setup</string>
     <string name="adb_setup_waiting">Waiting for Wireless debugging. Tap here to open Developer options and turn it on. First time: tap \"Pair device with pairing code\" and enter the code here.</string>
+    <string name="adb_setup_turning_on">Turning on Wireless debugging for a moment… If Android asks, allow it on this network.</string>
+    <string name="adb_setup_restart_wireless_debugging">Wireless debugging is on, but the app cannot find it. Turn Wireless debugging off and on again.</string>
     <string name="adb_setup_reconnecting">Connecting through Wireless debugging…</string>
     <string name="adb_setup_turn_on_wireless_debugging">Wireless debugging seems to be off. Tap here to open Developer options and turn it on. No pairing code is needed.</string>
     <string name="adb_setup_needs_pairing">Pairing needed. In Wireless debugging, tap \"Pair device with pairing code\" and enter the code here.</string>

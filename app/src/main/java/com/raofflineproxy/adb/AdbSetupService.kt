@@ -21,6 +21,7 @@ import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import com.raofflineproxy.ui.Emulator
 import com.raofflineproxy.ui.MainActivity
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,8 @@ private const val NOTIFICATION_ID = 4120
 private const val KEY_PAIRING_CODE = "pairing_code"
 private const val KEY_E2E_FORCE_PAIRING = "e2e_force_adb_pairing"
 
+private val finishedIds = AtomicLong()
+
 internal enum class AdbSetupOperation { Patch, Revert, RestoreOnStop }
 
 internal sealed class AdbSetupStatus {
@@ -57,7 +60,10 @@ internal sealed class AdbSetupStatus {
         val success: Boolean,
         val message: String,
         val notice: String? = null,
-        val needsPpssppFolder: Boolean = false
+        val needsPpssppFolder: Boolean = false,
+        // Two runs with the same result must still differ: the status is a StateFlow, which drops
+        // a value equal to the last one a slow collector saw, and the proxy would then never start.
+        val id: Long = finishedIds.incrementAndGet()
     ) : AdbSetupStatus()
 }
 
@@ -152,6 +158,8 @@ class AdbSetupService : Service() {
         val pairingDiscovery = AdbServiceDiscovery(this, AdbServiceDiscovery.PAIRING)
         connectDiscovery.start()
         pairingDiscovery.start()
+        val turnedOn = AdbWirelessSwitch.turnOn(this)
+        if (turnedOn) notifyStep(getString(R.string.adb_setup_turning_on))
         try {
             if (operation == AdbSetupOperation.RestoreOnStop) {
                 val connected = withTimeoutOrNull(RESTORE_CONNECT_TIMEOUT) {
@@ -165,13 +173,29 @@ class AdbSetupService : Service() {
             }
             notifyStep(getString(R.string.adb_setup_patching))
             val adbShell = AdbConnectionShell(manager)
-            if (operation != AdbSetupOperation.Revert) AdbHelper.launch(this, adbShell)
-            return AdbPatchRunner(this, adbShell).run(operation, emulators)
+            if (operation != AdbSetupOperation.Revert) {
+                grantSecureSettings(adbShell)
+                AdbHelper.launch(this, adbShell)
+            }
+            val result = AdbPatchRunner(this, adbShell).run(operation, emulators)
+            // Revert took the permission back, so only the ADB shell can turn it off now.
+            if (turnedOn && !AdbWirelessSwitch.hasPermission(this)) {
+                runCatching { adbShell.run(AdbFileCommand.TurnOffWirelessDebugging, null) }
+            }
+            return result
         } finally {
             connectDiscovery.stop()
             pairingDiscovery.stop()
             runCatching { manager.disconnect() }
+            if (turnedOn) AdbWirelessSwitch.turnOff(this)
         }
+    }
+
+    /** Lets the app turn on Wireless debugging by itself after the next restart. */
+    private fun grantSecureSettings(adbShell: RestrictedAdbShell) {
+        if (AdbWirelessSwitch.hasPermission(this)) return
+        val result = runCatching { adbShell.run(AdbFileCommand.GrantSecureSettings, null) }.getOrNull()
+        Log.i(TAG, "grant secure settings exit=${result?.exitCode} granted=${AdbWirelessSwitch.hasPermission(this)}")
     }
 
     private suspend fun connect(
@@ -184,12 +208,31 @@ class AdbSetupService : Service() {
         val unreachableAt = mutableMapOf<AdbEndpoint, Long>()
         val startedAt = System.currentTimeMillis()
         var askedToEnable = false
+        var lastFoundAt = startedAt
+        var restarted = false
+        var askedToRestart = false
+        var unreachableInARow = 0
         while (currentCoroutineContext().isActive) {
             val candidates = (
                 listOfNotNull(readAdbTlsPortProperty()?.let { AdbEndpoint(LOOPBACK_HOST, it) }) +
                     connectDiscovery.endpoints.value
                 ).distinct()
             val now = System.currentTimeMillis()
+            // Android 12 announces Wireless debugging only when it starts, and a new app process
+            // may never hear an older announcement. Only a restart of Wireless debugging helps.
+            if (candidates.isNotEmpty() || !isWirelessDebuggingOn(this)) lastFoundAt = now
+            if (now - lastFoundAt > NOT_FOUND_RESTART_MS) {
+                if (!restarted && AdbWirelessSwitch.restart(this)) {
+                    restarted = true
+                    lastFoundAt = System.currentTimeMillis()
+                } else if (interactive && !askedToRestart) {
+                    askedToRestart = true
+                    notifyStep(
+                        getString(R.string.adb_setup_restart_wireless_debugging),
+                        askForCode = pairingForced || !AdbPatchStore.wasPaired(this)
+                    )
+                }
+            }
             val endpoint = candidates.firstOrNull { it !in failed && now - (unreachableAt[it] ?: 0L) > 2000 }
             if (endpoint != null) {
                 when (tryConnect(manager, endpoint)) {
@@ -203,14 +246,23 @@ class AdbSetupService : Service() {
                         failed += endpoint
                         notifyStep(getString(R.string.adb_setup_needs_pairing), askForCode = true)
                     }
-                    ConnectAttempt.Unreachable -> unreachableAt[endpoint] = System.currentTimeMillis()
+                    ConnectAttempt.Unreachable -> {
+                        unreachableAt[endpoint] = System.currentTimeMillis()
+                        if (++unreachableInARow >= STALE_PORT_ATTEMPTS) {
+                            unreachableInARow = 0
+                            unreachableAt.clear()
+                            connectDiscovery.restart()
+                        }
+                    }
                 }
             }
             if (!interactive) {
                 delay(500)
                 continue
             }
-            if (!askedToEnable && AdbPatchStore.wasPaired(this) && System.currentTimeMillis() - startedAt > 3000) {
+            if (!askedToEnable && AdbPatchStore.wasPaired(this) && !isWirelessDebuggingOn(this) &&
+                System.currentTimeMillis() - startedAt > 3000
+            ) {
                 askedToEnable = true
                 notifyStep(getString(R.string.adb_setup_turn_on_wireless_debugging))
             }
@@ -223,6 +275,8 @@ class AdbSetupService : Service() {
                     pairingForced = false
                     failed.clear()
                     unreachableAt.clear()
+                    lastFoundAt = System.currentTimeMillis()
+                    askedToRestart = false
                     notifyStep(getString(R.string.adb_setup_connecting))
                 } else {
                     notifyStep(getString(R.string.adb_setup_pairing_failed), askForCode = true)
@@ -349,6 +403,8 @@ class AdbSetupService : Service() {
         private const val ACTION_CANCEL = "com.raofflineproxy.adb.CANCEL"
         private const val EXTRA_EMULATORS = "emulators"
         private val RESTORE_CONNECT_TIMEOUT = 20.seconds
+        private const val NOT_FOUND_RESTART_MS = 6_000L
+        private const val STALE_PORT_ATTEMPTS = 3
 
         private val statusFlow = MutableStateFlow<AdbSetupStatus>(AdbSetupStatus.Idle)
         internal val status: StateFlow<AdbSetupStatus> = statusFlow
@@ -371,9 +427,13 @@ class AdbSetupService : Service() {
             context.startForegroundService(Intent(context, AdbSetupService::class.java).setAction(ACTION_REVERT))
         }
 
-        internal fun canRestoreOnStop(context: Context): Boolean =
-            !isRunning() && isWirelessDebuggingOn(context) && AdbPatchStore.wasPaired(context) &&
+        internal fun canRestoreOnStop(context: Context): Boolean {
+            val reachable = isWirelessDebuggingOn(context) || AdbWirelessSwitch.canTurnOn(context)
+            val result = !isRunning() && reachable && AdbPatchStore.wasPaired(context) &&
                 AdbPatchStore.loadAll(context).isNotEmpty()
+            if (!result) Log.i(TAG, "restore on stop not possible: reachable=$reachable ${AdbWirelessSwitch.describe(context)}")
+            return result
+        }
 
         /** Runs the operation in this process through the helper, without Wi-Fi or a notification.
          *  Returns false when no helper is running, so the caller falls back to the service. */

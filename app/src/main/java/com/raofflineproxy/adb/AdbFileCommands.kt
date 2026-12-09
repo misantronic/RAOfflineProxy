@@ -1,5 +1,6 @@
 package com.raofflineproxy.adb
 
+import com.raofflineproxy.BuildConfig
 import com.raofflineproxy.ui.Emulator
 
 private val PACKAGE_NAME_PATTERN = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
@@ -14,6 +15,7 @@ private val APK_PATH_PATTERN = Regex("""^/data/app/[A-Za-z0-9._~=+\-]+(/[A-Za-z0
 internal const val HELPER_PROCESS_NAME = "raop_helper"
 internal const val HELPER_DIR = "/data/local/tmp/raofflineproxy"
 internal const val HELPER_KEY_PATH = "$HELPER_DIR/helper.key"
+private const val WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS"
 
 internal enum class AdbConfigFile(
     val emulator: Emulator,
@@ -196,8 +198,9 @@ internal sealed class AdbFileCommand {
         }
     }
 
-    /** Run over ADB only, never by the helper: starts the helper detached from the ADB session,
-     *  with the key from stdin in a file only the shell user can read. */
+    /** Run over ADB only, never by the helper: stops an older helper, then starts the helper detached
+     *  from the ADB session, with the key from stdin in a file only the shell user can read. The old
+     *  helper is found by pidof, because its thread name is "main" and pkill -x does not see it. */
     data class StartHelper(val apkPath: String, val port: Int, val mainClass: String) : AdbFileCommand() {
         init {
             require(isValidApkPath(apkPath)) { "Invalid APK path" }
@@ -206,12 +209,33 @@ internal sealed class AdbFileCommand {
         }
 
         override fun render(): String =
-            "umask 077; pkill -x $HELPER_PROCESS_NAME; mkdir -p $HELPER_DIR && cat > $HELPER_KEY_PATH && " +
+            "umask 077; kill \$(pidof $HELPER_PROCESS_NAME) 2>/dev/null; mkdir -p $HELPER_DIR && cat > $HELPER_KEY_PATH && " +
                 "(CLASSPATH=${quote(apkPath)} setsid app_process /system/bin --nice-name=$HELPER_PROCESS_NAME " +
                 "${quote(mainClass)} $port </dev/null >/dev/null 2>&1 &)"
     }
 
+    /** Run over ADB only, never by the helper: lets the app turn on Wireless debugging by itself
+     *  after a restart. Only this app's own package, no parameters. */
+    data object GrantSecureSettings : AdbFileCommand() {
+        override fun render() = "pm grant ${quote(ownPackage())} $WRITE_SECURE_SETTINGS"
+    }
+
+    /** Undoes [GrantSecureSettings] when the user turns the switch off. */
+    data object RevokeSecureSettings : AdbFileCommand() {
+        override fun render() = "pm revoke ${quote(ownPackage())} $WRITE_SECURE_SETTINGS"
+    }
+
+    /** Run over ADB only, never by the helper: turns Wireless debugging off again after [RevokeSecureSettings]
+     *  took the app's own way to do it. Ends the ADB connection it runs on. */
+    data object TurnOffWirelessDebugging : AdbFileCommand() {
+        override fun render() = "settings put global adb_wifi_enabled 0"
+    }
+
     companion object {
+        private fun ownPackage(): String = BuildConfig.APPLICATION_ID.also {
+            require(PACKAGE_NAME_PATTERN.matches(it)) { "Invalid package name" }
+        }
+
         fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
     }
 }

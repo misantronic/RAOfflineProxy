@@ -44,7 +44,8 @@ class AdbHelperProtocolTest {
             AdbFileCommand.Read(AdbFileTarget.ppsspp("org.ppsspp.ppsspp", "/storage/emulated/0/Games/PSP/SYSTEM/ppsspp.ini")),
             AdbFileCommand.CommitTemp(AdbFileTarget.dolphinGameSettings("org.dolphinemu.dolphinemu", "GALE01.ini")),
             AdbFileCommand.FindDolphinHardcoreGameSettings("org.dolphinemu.dolphinemu"),
-            AdbFileCommand.FindPpssppIni
+            AdbFileCommand.FindPpssppIni,
+            AdbFileCommand.RevokeSecureSettings
         )
         for (command in commands) {
             val input = DataInputStream(ByteArrayInputStream(request(key, AdbHelperProtocol.OP_RUN, command, byteArrayOf(1, 2))))
@@ -113,6 +114,26 @@ class AdbHelperProtocolTest {
     }
 
     @Test
+    fun adbOnlyCommandsAreNeverSentToTheHelper() {
+        for (command in listOf(AdbFileCommand.GrantSecureSettings, AdbFileCommand.TurnOffWirelessDebugging)) {
+            val failed = runCatching { request(key, AdbHelperProtocol.OP_RUN, command) }
+            assertTrue(failed.isFailure)
+        }
+    }
+
+    @Test
+    fun secureSettingsCommandsOnlyNameThisApp() {
+        assertEquals(
+            "pm grant 'com.raofflineproxy' android.permission.WRITE_SECURE_SETTINGS",
+            AdbFileCommand.GrantSecureSettings.render()
+        )
+        assertEquals(
+            "pm revoke 'com.raofflineproxy' android.permission.WRITE_SECURE_SETTINGS",
+            AdbFileCommand.RevokeSecureSettings.render()
+        )
+    }
+
+    @Test
     fun startHelperValidatesItsArguments() {
         assertTrue(isValidApkPath("/data/app/~~abc==/com.raofflineproxy-x==/base.apk"))
         assertTrue(isValidApkPath("/data/app/com.raofflineproxy-1/base.apk"))
@@ -122,6 +143,7 @@ class AdbHelperProtocolTest {
         assertTrue(runCatching { AdbFileCommand.StartHelper("/data/app/x/base.apk", 80, "A") }.isFailure)
         assertTrue(runCatching { AdbFileCommand.StartHelper("/data/app/x/base.apk", 40000, "a;b") }.isFailure)
         val render = AdbFileCommand.StartHelper("/data/app/x/base.apk", 40000, "com.raofflineproxy.adb.AdbHelperMain").render()
+        assertTrue(render.startsWith("umask 077; kill \$(pidof $HELPER_PROCESS_NAME) 2>/dev/null; "))
         assertTrue(render.contains("cat > $HELPER_KEY_PATH"))
         assertTrue(render.contains("setsid app_process /system/bin --nice-name=$HELPER_PROCESS_NAME 'com.raofflineproxy.adb.AdbHelperMain' 40000"))
     }

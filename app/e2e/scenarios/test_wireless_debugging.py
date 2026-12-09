@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 
 import pytest
 
 from app.e2e.harness.rcheevos_host import HostEmulator
 from app.e2e.harness.session import (
+    APP_PACKAGE,
     PROXY_VALUE,
     START_LABEL,
     AndroidSession,
@@ -18,7 +20,9 @@ HARDCORE_KEY = "cheevos_hardcore_mode_enable"
 CUSTOM_HOST_KEY = "cheevos_custom_host"
 SETTINGS_PACKAGE = "com.android.settings"
 SHELL_DATA_ACCESS_SDK = 31
-HELPER_PROCESS = "raop_helper"
+ADB_SETUP_NOTIFICATION_ID = 4120
+# Part of the app's hint to turn Wireless debugging off and on, shown when it cannot find it.
+RESTART_HINT = "cannot find it"
 
 
 @contextmanager
@@ -60,15 +64,28 @@ def unpaired(device, fake_ra):
 
 
 def wait_for_adb_setup(session: AndroidSession) -> None:
+    """Android 12 often misses an older Wireless debugging announcement. The app then asks the
+    user to turn Wireless debugging off and on, and the test does that once, like a user would."""
+    restarted = False
+
+    def running_or_follow_hint():
+        nonlocal restarted
+        if session.proxy_service_running():
+            return True
+        if not restarted:
+            notification = session.device.notification(APP_PACKAGE, ADB_SETUP_NOTIFICATION_ID)
+            if notification and RESTART_HINT in (notification[1] or ""):
+                restarted = True
+                session.device.set_wireless_debugging(False)
+                time.sleep(2)
+                session.enable_wireless_debugging()
+        return False
+
     try:
-        wait_until(session.proxy_service_running, 120, message="ProxyService running")
+        wait_until(running_or_follow_hint, 120, message="ProxyService running")
     except AssertionError as error:
         lines = [line for line in session.device.logcat().splitlines() if "RAProxy/Adb" in line]
         raise AssertionError("%s\n%s" % (error, "\n".join(lines[-40:]))) from error
-
-
-def helper_running(session: AndroidSession) -> bool:
-    return session.device.adb.shell("pidof %s" % HELPER_PROCESS, check=False).stdout.strip() != ""
 
 
 def start_with_adb_setup(session: AndroidSession) -> None:
@@ -87,7 +104,7 @@ class TestWirelessDebugging:
 
     def test_stop_restores_and_start_patches_through_the_helper(self, wireless):
         start_with_adb_setup(wireless)
-        assert helper_running(wireless)
+        assert wireless.helper_running()
 
         wireless.device.clear_logcat()
         wireless.stop_proxy()
@@ -105,6 +122,42 @@ class TestWirelessDebugging:
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
         assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
         assert "RAProxy/AdbSetup" not in wireless.device.logcat()
+
+    def test_after_a_restart_stop_and_start_turn_wireless_debugging_on_by_themselves(self, wireless):
+        start_with_adb_setup(wireless)
+        assert wireless.has_secure_settings_permission()
+
+        wireless.simulate_restart()
+        wireless.device.clear_logcat()
+        wireless.stop_proxy()
+
+        wait_until(
+            lambda: wireless.adb_cfg_value(CUSTOM_HOST_KEY) == "",
+            60,
+            message="retroarch.cfg restored on stop",
+        )
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
+        wait_until(
+            lambda: not wireless.device.wireless_debugging_enabled(),
+            30,
+            message="Wireless debugging off again after restoring",
+        )
+        assert "AdbSwitch: turned on: true" in wireless.device.logcat()
+
+        wireless.simulate_restart()
+        wireless.device.clear_logcat()
+        wireless.tap_proxy_toggle(START_LABEL)
+
+        wait_for_adb_setup(wireless)
+        assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
+        assert wireless.helper_running()
+        wait_until(
+            lambda: not wireless.device.wireless_debugging_enabled(),
+            30,
+            message="Wireless debugging off again after patching",
+        )
+        assert "AdbSwitch: turned on: true" in wireless.device.logcat()
 
     def test_switching_the_feature_off_restores_and_stops_the_helper(self, wireless):
         start_with_adb_setup(wireless)
@@ -125,7 +178,8 @@ class TestWirelessDebugging:
         )
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == ""
         assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
-        wait_until(lambda: not helper_running(wireless), 30, message="helper stopped")
+        wait_until(lambda: not wireless.helper_running(), 30, message="helper stopped")
+        assert not wireless.has_secure_settings_permission()
 
 
 class TestWirelessDebuggingPairing:
