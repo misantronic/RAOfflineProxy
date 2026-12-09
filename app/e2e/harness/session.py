@@ -166,6 +166,7 @@ class AndroidSession:
         self.reset()
         self.device.deny_all_files_access(APP_PACKAGE)
         self.device.adb.shell("pm revoke %s %s" % (APP_PACKAGE, WRITE_SECURE_SETTINGS), check=False)
+        # A helper from an earlier test would still answer pidof after this test stopped its own.
         self.device.adb.shell("kill $(pidof %s)" % HELPER_PROCESS, check=False)
         self.device.remove(RETROARCH_ADB_BACKUP)
         self.device.write_file(RETROARCH_ADB_CFG, retroarch_cfg(hardcore=True))
