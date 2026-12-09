@@ -165,6 +165,9 @@ class AndroidSession:
         """Wireless debugging switched on in the app, which gets no file access of its own."""
         self.reset()
         self.device.deny_all_files_access(APP_PACKAGE)
+        # Wireless debugging only exists with Developer options on, and the app checks for them
+        # before it turns Wireless debugging on by itself.
+        self.device.adb.shell("settings put global development_settings_enabled 1")
         self.device.adb.shell("pm revoke %s %s" % (APP_PACKAGE, WRITE_SECURE_SETTINGS), check=False)
         # A helper from an earlier test would still answer pidof after this test stopped its own.
         self.device.adb.shell("kill $(pidof %s)" % HELPER_PROCESS, check=False)
