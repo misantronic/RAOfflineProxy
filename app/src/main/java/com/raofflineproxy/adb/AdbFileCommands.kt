@@ -196,8 +196,9 @@ internal sealed class AdbFileCommand {
         }
     }
 
-    /** Run over ADB only, never by the helper: starts the helper detached from the ADB session,
-     *  with the key from stdin in a file only the shell user can read. */
+    /** Run over ADB only, never by the helper: stops an older helper, then starts the helper detached
+     *  from the ADB session, with the key from stdin in a file only the shell user can read. The old
+     *  helper is found by pidof, because its thread name is "main" and pkill -x does not see it. */
     data class StartHelper(val apkPath: String, val port: Int, val mainClass: String) : AdbFileCommand() {
         init {
             require(isValidApkPath(apkPath)) { "Invalid APK path" }
@@ -206,7 +207,7 @@ internal sealed class AdbFileCommand {
         }
 
         override fun render(): String =
-            "umask 077; pkill -x $HELPER_PROCESS_NAME; mkdir -p $HELPER_DIR && cat > $HELPER_KEY_PATH && " +
+            "umask 077; kill \$(pidof $HELPER_PROCESS_NAME) 2>/dev/null; mkdir -p $HELPER_DIR && cat > $HELPER_KEY_PATH && " +
                 "(CLASSPATH=${quote(apkPath)} setsid app_process /system/bin --nice-name=$HELPER_PROCESS_NAME " +
                 "${quote(mainClass)} $port </dev/null >/dev/null 2>&1 &)"
     }

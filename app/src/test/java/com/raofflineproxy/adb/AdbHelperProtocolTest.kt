@@ -122,6 +122,7 @@ class AdbHelperProtocolTest {
         assertTrue(runCatching { AdbFileCommand.StartHelper("/data/app/x/base.apk", 80, "A") }.isFailure)
         assertTrue(runCatching { AdbFileCommand.StartHelper("/data/app/x/base.apk", 40000, "a;b") }.isFailure)
         val render = AdbFileCommand.StartHelper("/data/app/x/base.apk", 40000, "com.raofflineproxy.adb.AdbHelperMain").render()
+        assertTrue(render.startsWith("umask 077; kill \$(pidof $HELPER_PROCESS_NAME) 2>/dev/null; "))
         assertTrue(render.contains("cat > $HELPER_KEY_PATH"))
         assertTrue(render.contains("setsid app_process /system/bin --nice-name=$HELPER_PROCESS_NAME 'com.raofflineproxy.adb.AdbHelperMain' 40000"))
     }
