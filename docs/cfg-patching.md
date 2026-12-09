@@ -25,12 +25,12 @@ Dolphin stores its RetroAchievements configuration in `Config/RetroAchievements.
 
 == PPSSPP
 
-PPSSPP supports two patching paths depending on the installed build. RAOfflineProxy either uses PPSSPP's RetroAchievements host-override broadcast support or updates `PSP/SYSTEM/ppsspp.ini` directly:
+PPSSPP supports two patching paths depending on the installed version. **PPSSPP 2.0 and newer** accept the proxy address through a RetroAchievements host-override broadcast. For older versions, RAOfflineProxy updates `PSP/SYSTEM/ppsspp.ini` directly:
 
 - `AchievementsHost` is pointed at the proxy on your device
 - `AchievementsChallengeMode` is disabled
 - The saved `AchievementsUserName` and token from `ppsspp_retroachievements.dat` are imported into RAOfflineProxy's local credential cache when present
-- When broadcast override support is available, RAOfflineProxy uses that path instead of editing the config file
+- On PPSSPP 2.0 and newer, RAOfflineProxy uses the broadcast instead of editing the config file, so no folder access is needed
 
 == Other Emulators
 
@@ -86,7 +86,7 @@ For Dolphin, the app patches `Config/RetroAchievements.ini`.
 
 == PPSSPP
 
-For PPSSPP, the app prefers a package-targeted broadcast override when the installed build exposes it.
+For PPSSPP, the app prefers a package-targeted broadcast override when the installed version supports it (PPSSPP 2.0 and newer).
 
 - It sends the RetroAchievements host override directly to the installed PPSSPP package when broadcast support is available
 - Otherwise, it patches `PSP/SYSTEM/ppsspp.ini` through the granted PPSSPP storage root

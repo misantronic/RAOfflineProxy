@@ -56,9 +56,11 @@ Wireless debugging is used for emulators that store their settings in a file:
 
 Before the first change, the app saves a copy of each file next to it, for example `retroarch.raofflineproxy.cfg`. When you turn the switch off, the original hardcore setting comes back.
 
-Emulators that accept the proxy address directly (a host-override broadcast, see [Emulator Patching](/cfg-patching)) do not need Wireless debugging. This also applies to Dolphin and PPSSPP builds that support it. For those, RAOfflineProxy sets the address each time you start the proxy, as usual.
+Emulators that accept the proxy address directly (a host-override broadcast, see [Emulator Patching](/cfg-patching)) do not need Wireless debugging. This also applies to Dolphin builds that support it and to PPSSPP 2.0 and newer. For those, RAOfflineProxy sets the address each time you start the proxy, as usual.
 
 ### PPSSPP storage folder
+
+This section only applies to PPSSPP versions older than 2.0. PPSSPP 2.0 and newer get the proxy address directly, so they need no settings file and no folder.
 
 If you changed the PPSSPP storage folder, for example to a folder on your SD card, RAOfflineProxy searches internal storage and SD cards for `PSP/SYSTEM/ppsspp.ini`. This takes a few seconds and happens only once. The app remembers the folder.
 
