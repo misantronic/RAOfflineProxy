@@ -19,6 +19,7 @@ import com.raofflineproxy.adb.AdbRuntimeOverrides
 import com.raofflineproxy.adb.AdbSetupOperation
 import com.raofflineproxy.adb.AdbSetupService
 import com.raofflineproxy.adb.AdbSetupStatus
+import com.raofflineproxy.adb.AdbWirelessSwitch
 import com.raofflineproxy.adb.adbStoragePathFromTreeUri
 import com.raofflineproxy.adb.ppssppIniPathsForFolder
 import androidx.lifecycle.AndroidViewModel
@@ -2091,7 +2092,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             SnackbarManager.showError(str(R.string.adb_setup_stop_proxy_first))
             return
         }
-        if (AdbPatchStore.loadAll(app).isEmpty()) {
+        if (AdbPatchStore.loadAll(app).isEmpty() && !AdbWirelessSwitch.hasPermission(app)) {
             PrefsConstants.saveWirelessDebuggingPatchingEnabled(app, false)
             viewModelScope.launch(Dispatchers.IO) { AdbHelper.stop(app) }
             _state.value = _state.value.copy(wirelessDebuggingEnabled = false)

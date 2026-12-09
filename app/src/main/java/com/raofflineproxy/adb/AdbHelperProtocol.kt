@@ -36,6 +36,7 @@ internal object AdbHelperProtocol {
     )
     private const val CMD_FIND_DOLPHIN = 100
     private const val CMD_FIND_PPSSPP = 101
+    private const val CMD_REVOKE_SECURE_SETTINGS = 102
 
     class Request(val key: ByteArray, val op: Int, val command: AdbFileCommand?, val stdin: ByteArray?)
 
@@ -100,7 +101,12 @@ internal object AdbHelperProtocol {
                 out.writeByte(CMD_FIND_PPSSPP)
                 return
             }
-            is AdbFileCommand.StartHelper -> throw IllegalArgumentException("Not a helper command")
+            AdbFileCommand.RevokeSecureSettings -> {
+                out.writeByte(CMD_REVOKE_SECURE_SETTINGS)
+                return
+            }
+            is AdbFileCommand.StartHelper, AdbFileCommand.GrantSecureSettings, AdbFileCommand.TurnOffWirelessDebugging ->
+                throw IllegalArgumentException("Not a helper command")
         }
         val index = TARGET_COMMANDS.indexOfFirst { it(target) == command }
         require(index >= 0) { "Unknown command" }
@@ -112,6 +118,7 @@ internal object AdbHelperProtocol {
         when (val type = input.readUnsignedByte()) {
             CMD_FIND_DOLPHIN -> AdbFileCommand.FindDolphinHardcoreGameSettings(input.readUTF())
             CMD_FIND_PPSSPP -> AdbFileCommand.FindPpssppIni
+            CMD_REVOKE_SECURE_SETTINGS -> AdbFileCommand.RevokeSecureSettings
             in TARGET_COMMANDS.indices -> TARGET_COMMANDS[type](readTarget(input).toTarget())
             else -> throw IOException("Unknown command $type")
         }

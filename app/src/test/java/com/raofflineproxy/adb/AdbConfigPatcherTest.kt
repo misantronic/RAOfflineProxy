@@ -56,7 +56,10 @@ class AdbConfigPatcherTest {
                     files.remove(command.target.tempPath)
                     result(0)
                 }
-                is AdbFileCommand.StartHelper -> result(1)
+                is AdbFileCommand.StartHelper,
+                AdbFileCommand.GrantSecureSettings,
+                AdbFileCommand.RevokeSecureSettings,
+                AdbFileCommand.TurnOffWirelessDebugging -> result(1)
                 is AdbFileCommand.FindDolphinHardcoreGameSettings -> {
                     val prefix = gameSettingsDir(command.packageName) + "/"
                     val hardcore = Regex("""(?im)^\s*HardcoreEnabled\s*=\s*true""")

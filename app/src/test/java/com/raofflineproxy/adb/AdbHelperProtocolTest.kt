@@ -44,7 +44,8 @@ class AdbHelperProtocolTest {
             AdbFileCommand.Read(AdbFileTarget.ppsspp("org.ppsspp.ppsspp", "/storage/emulated/0/Games/PSP/SYSTEM/ppsspp.ini")),
             AdbFileCommand.CommitTemp(AdbFileTarget.dolphinGameSettings("org.dolphinemu.dolphinemu", "GALE01.ini")),
             AdbFileCommand.FindDolphinHardcoreGameSettings("org.dolphinemu.dolphinemu"),
-            AdbFileCommand.FindPpssppIni
+            AdbFileCommand.FindPpssppIni,
+            AdbFileCommand.RevokeSecureSettings
         )
         for (command in commands) {
             val input = DataInputStream(ByteArrayInputStream(request(key, AdbHelperProtocol.OP_RUN, command, byteArrayOf(1, 2))))
@@ -110,6 +111,26 @@ class AdbHelperProtocolTest {
         val start = AdbFileCommand.StartHelper("/data/app/~~abc==/com.raofflineproxy-x==/base.apk", 40000, "com.raofflineproxy.adb.AdbHelperMain")
         val failed = runCatching { request(key, AdbHelperProtocol.OP_RUN, start) }
         assertTrue(failed.isFailure)
+    }
+
+    @Test
+    fun adbOnlyCommandsAreNeverSentToTheHelper() {
+        for (command in listOf(AdbFileCommand.GrantSecureSettings, AdbFileCommand.TurnOffWirelessDebugging)) {
+            val failed = runCatching { request(key, AdbHelperProtocol.OP_RUN, command) }
+            assertTrue(failed.isFailure)
+        }
+    }
+
+    @Test
+    fun secureSettingsCommandsOnlyNameThisApp() {
+        assertEquals(
+            "pm grant 'com.raofflineproxy' android.permission.WRITE_SECURE_SETTINGS",
+            AdbFileCommand.GrantSecureSettings.render()
+        )
+        assertEquals(
+            "pm revoke 'com.raofflineproxy' android.permission.WRITE_SECURE_SETTINGS",
+            AdbFileCommand.RevokeSecureSettings.render()
+        )
     }
 
     @Test

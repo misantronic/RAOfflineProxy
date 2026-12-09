@@ -70,8 +70,15 @@ internal class AdbPatchRunner(private val context: Context, private val shell: R
         if (failure != null) return AdbSetupStatus.Finished(AdbSetupOperation.Revert, false, failure)
         AdbPatchStore.clearSkipped(context)
         PrefsConstants.saveWirelessDebuggingPatchingEnabled(context, false)
+        revokeSecureSettings()
         AdbHelper.stop(context)
         return AdbSetupStatus.Finished(AdbSetupOperation.Revert, true, context.getString(R.string.adb_setup_revert_done))
+    }
+
+    private fun revokeSecureSettings() {
+        if (!AdbWirelessSwitch.hasPermission(context)) return
+        val result = runCatching { shell.run(AdbFileCommand.RevokeSecureSettings, null) }.getOrNull()
+        Log.i(TAG, "revoke secure settings exit=${result?.exitCode} granted=${AdbWirelessSwitch.hasPermission(context)}")
     }
 
     private fun restoreOnStop(): AdbSetupStatus.Finished {

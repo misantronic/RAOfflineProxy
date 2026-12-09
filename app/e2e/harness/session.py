@@ -17,6 +17,7 @@ MAIN_ACTIVITY = APP_PACKAGE + "/.ui.MainActivity"
 PROXY_SERVICE = ".service.ProxyService"
 PROXY_NOTIFICATION_ID = 1
 PREFS_FILE = "shared_prefs/ra_proxy_prefs.xml"
+WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS"
 HELPER_PROCESS = "raop_helper"
 
 CONFIG_URI = "content://%s.config" % APP_PACKAGE
@@ -164,6 +165,10 @@ class AndroidSession:
         """Wireless debugging switched on in the app, which gets no file access of its own."""
         self.reset()
         self.device.deny_all_files_access(APP_PACKAGE)
+        # Wireless debugging only exists with Developer options on, and the app checks for them
+        # before it turns Wireless debugging on by itself.
+        self.device.adb.shell("settings put global development_settings_enabled 1")
+        self.device.adb.shell("pm revoke %s %s" % (APP_PACKAGE, WRITE_SECURE_SETTINGS), check=False)
         # A helper from an earlier test would still answer pidof after this test stopped its own.
         self.device.adb.shell("kill $(pidof %s)" % HELPER_PROCESS, check=False)
         self.device.remove(RETROARCH_ADB_BACKUP)
@@ -248,6 +253,20 @@ class AndroidSession:
     def tap_start_and_wait_for_login_choice(self) -> None:
         self.tap_proxy_toggle(START_LABEL)
         self.wait_for_dialog_button(2, "Start without")
+
+    def has_secure_settings_permission(self) -> bool:
+        dump = self.device.adb.shell("dumpsys package %s" % APP_PACKAGE).stdout
+        return "%s: granted=true" % WRITE_SECURE_SETTINGS in dump
+
+    def helper_running(self) -> bool:
+        return self.device.adb.shell("pidof %s" % HELPER_PROCESS, check=False).stdout.strip() != ""
+
+    def simulate_restart(self) -> None:
+        """What a restart takes away: the helper and Wireless debugging."""
+        self.device.adb.shell("kill $(pidof %s)" % HELPER_PROCESS, check=False)
+        self.device.set_wireless_debugging(False)
+        wait_until(lambda: not self.helper_running(), 10, message="helper stopped")
+        wait_until(lambda: not self.device.wireless_debugging_enabled(), 10, message="Wireless debugging off")
 
     def wait_for_proxy_started(self) -> None:
         wait_until(self.proxy_service_running, 60, message="ProxyService running")

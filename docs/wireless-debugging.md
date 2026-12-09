@@ -29,9 +29,9 @@ The first time, the app shows short instructions and a notification:
 2. Tap **Pair device with pairing code**.
 3. Pull down the RAOfflineProxy notification, tap **Enter pairing code** and type the 6-digit code.
 
-RAOfflineProxy then patches the emulators and starts the proxy by itself. Pairing is needed only once. Later, the app connects without a code as long as Wireless debugging is on.
+RAOfflineProxy then patches the emulators and starts the proxy by itself. Pairing is needed only once.
 
-When it is done, you can turn off Wireless debugging and Wi-Fi again.
+After that, you do not need to open Developer options again. When the app needs Wireless debugging, it turns it on for a moment by itself and turns it off again when it is done. Wi-Fi must be on for this.
 
 ## How it works
 
@@ -39,7 +39,8 @@ The first time RAOfflineProxy connects through Wireless debugging after a restar
 
 - **Start proxy** patches the emulators.
 - **Stop proxy** gives them their normal settings back, including hardcore mode.
-- **After a restart**, the first **Start proxy** needs Wi-Fi and Wireless debugging once. If that is not possible, the patch from before stays in place when you stop the proxy, until the next time you are on Wi-Fi.
+- **After a restart**, the first **Start proxy** needs Wi-Fi. The app turns Wireless debugging on for a moment, starts the helper and turns Wireless debugging off again. If you are not on Wi-Fi, the patch from before stays in place when you stop the proxy, until the next time you are on Wi-Fi.
+- On a Wi-Fi network that you have not used with Wireless debugging before, Android asks **Allow wireless debugging on this network?** Tap **Allow**. Check **Always allow on this network** so it does not ask again.
 - If you change the proxy port, the next **Start proxy** patches the emulators again.
 - **Turning the switch off** removes the patch from all emulators and stops the helper. Stop the proxy first.
 
@@ -77,12 +78,15 @@ RAOfflineProxy only runs a small, fixed set of file commands over Wireless debug
 
 The background helper follows the same rules. It only accepts these file commands, checks every path again, and only answers RAOfflineProxy (each request needs a random key that only the app knows). It stops when you turn the switch off, when you uninstall the app, and when the device restarts.
 
-You can turn Wireless debugging off right after patching.
+To turn Wireless debugging on and off by itself, the app gives itself the Android permission **Modify secure system settings** (`WRITE_SECURE_SETTINGS`) on its first connection. It only uses it to switch Wireless debugging. When you turn the switch off, the app gives the permission back.
 
 ## Troubleshooting
 
 **"Wireless debugging seems to be off"**
-The app is waiting for Wireless debugging. Turn it on in Developer options. Make sure you are on Wi-Fi.
+The app is waiting for Wireless debugging. Make sure you are on Wi-Fi. If it does not turn on by itself, turn it on in Developer options.
+
+**"Wireless debugging is on, but the app cannot find it"**
+Android does not always tell the app where Wireless debugging is, mostly on Android 12. Turn Wireless debugging off and on again in Developer options. After the first connection, the app does this by itself.
 
 **"Pairing failed"**
 Keep the pairing dialog in Developer options open while you type the code. If it closed, tap **Pair device with pairing code** again and type the new code.
