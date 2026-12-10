@@ -58,6 +58,7 @@
         <package android:name="com.nendo.argosy" />
         <package android:name="com.nendo.argosy.debug" />
         <package android:name="com.pokedaisy.app" />
+        <package android:name="io.github.mamesj.pokemonds" />
     </queries>
 
     <application

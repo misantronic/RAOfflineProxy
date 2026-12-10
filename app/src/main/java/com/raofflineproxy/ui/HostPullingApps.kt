@@ -24,6 +24,7 @@ data class HostPullingApp(val packageName: String, @StringRes val labelRes: Int)
  */
 internal val HOST_PULLING_APPS = listOf(
     HostPullingApp("com.pokedaisy.app", R.string.host_pulling_pokedaisy), // https://pokedaisy.com
+    HostPullingApp("io.github.mamesj.pokemonds", R.string.host_pulling_fulldex), // https://fulldex.co.uk
 )
 
 /** The [HOST_PULLING_APPS] installed now that still declare the marker. */
