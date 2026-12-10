@@ -83,6 +83,7 @@
     <string name="donation_canceled_message">Donation canceled.</string>
     <string name="emulator_retroarch">RetroArch</string>
     <string name="host_pulling_pokedaisy">PokeDaisy</string>
+    <string name="host_pulling_fulldex">FullDex</string>
     <string name="host_pulling_hint">Asks the proxy for its host itself</string>
     <string name="emulator_dolphin">Dolphin</string>
     <string name="emulator_ppsspp">PPSSPP</string>
