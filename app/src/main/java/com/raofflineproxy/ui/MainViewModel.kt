@@ -938,7 +938,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch {
-            if (_state.value.proxyToggleInProgress) return@launch
+            // The continuation after the ADB patch must not be dropped: the first call keeps the flag for 250 ms.
+            if (_state.value.proxyToggleInProgress && !skipAdbPatch) return@launch
 
             _state.value = _state.value.copy(proxyToggleInProgress = true)
 
