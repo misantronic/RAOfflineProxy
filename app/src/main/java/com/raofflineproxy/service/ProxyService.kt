@@ -583,9 +583,14 @@ class ProxyService : Service() {
         updateNotification()
     }
 
+    private val notificationLock = Any()
+
     private fun updateNotification() {
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, buildNotification())
+        // Build and post together: a stale "Offline" built earlier must not be posted after a newer "Online".
+        synchronized(notificationLock) {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }
         publishRuntime()
     }
 
