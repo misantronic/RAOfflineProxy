@@ -10,7 +10,7 @@ from pathlib import Path
 from app.e2e.harness.device import AndroidDevice
 from app.e2e.harness.fake_ra_host import HostFakeRa
 from app.e2e.harness.rcheevos_host import HostEmulator
-from app.e2e.harness.ui import Ui
+from app.e2e.harness.ui import Ui, UiNotFound
 
 APP_PACKAGE = "com.raofflineproxy"
 MAIN_ACTIVITY = APP_PACKAGE + "/.ui.MainActivity"
@@ -44,6 +44,11 @@ PROXY_BASE = "http://" + PROXY_VALUE
 
 USER = "testuser"
 TOKEN = "tok-testuser-000000000001"
+
+WIRELESS_DEBUGGING_ROW = "Wireless debugging"
+WIRELESS_DEBUGGING_SWITCH = "Use wireless debugging"
+PAIRING_ROW = "Pair device with pairing code"
+PAIRING_FAILED_BUTTON = "OK"
 
 START_LABEL = "Start proxy"
 STOP_LABEL = "Stop proxy"
@@ -146,9 +151,11 @@ class AndroidSession:
         self.device = device
         self.ra = ra
         self.emulator = emulator
+        self.emulator.restore_forward = device.restore_forwards
         self.ui = Ui(device.adb, APP_PACKAGE)
 
     def reset(self, hardcore: bool = True) -> None:
+        self.device.restore_forwards()
         self.device.set_airplane_mode(False)
         self.device.clear_logcat()
         self.device.clear_data(APP_PACKAGE)
@@ -182,6 +189,7 @@ class AndroidSession:
         """Needs Wi-Fi, and Android asks once per network before it lets the setting stay on."""
         if self.device.wireless_debugging_enabled():
             return
+        self.device.wait_for_wifi()
         self.device.set_wireless_debugging(True)
 
         def enabled_after_consent():
@@ -189,7 +197,7 @@ class AndroidSession:
             if allow is None:
                 if self.device.wireless_debugging_enabled():
                     return True
-                self.device.reconnect_wifi()
+                self.device.wait_for_wifi()
                 self.device.set_wireless_debugging(True)
                 return False
             always = self.ui.find("android:id/alwaysUse")
@@ -202,18 +210,67 @@ class AndroidSession:
 
     def show_pairing_code(self) -> str:
         """From Developer options to Android's pairing dialog, which has to stay open."""
-        self.ui.tap(self.ui.scroll_to_text("Wireless debugging"))
-        self.ui.tap(self.ui.scroll_to_text("Pair device with pairing code"))
-        return self.ui.wait_for("com.android.settings:id/pairing_code")["text"]
+        self.ui.tap(self.ui.scroll_to_text(WIRELESS_DEBUGGING_ROW))
+        deadline = time.time() + 120
+        while True:
+            self.ui.tap(self.wait_for_pairing_row())
+            while time.time() < deadline:
+                node = self.ui.find("com.android.settings:id/pairing_code")
+                if node is not None:
+                    return node["text"]
+                failed = self.ui.find("android:id/button1", PAIRING_FAILED_BUTTON)
+                if failed is not None:
+                    self.ui.tap(failed)
+                    break
+                time.sleep(1.0)
+            else:
+                raise UiNotFound("the pairing dialog never showed a code")
+
+    def wait_for_pairing_row(self, timeout: float = 120.0) -> dict:
+        """The row only exists while Wireless debugging is on, and a loaded emulator can lose its
+        Wi-Fi, which switches it off. A user would switch it on again and go on."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            root = self.ui.dump()
+            texts = set() if root is None else {node.get("text") for node in root.iter("node")}
+            if PAIRING_ROW in texts:
+                return self.ui.wait_until_still("text", PAIRING_ROW)
+            if WIRELESS_DEBUGGING_SWITCH in texts and not self.device.wireless_debugging_enabled():
+                self.enable_wireless_debugging()
+            elif WIRELESS_DEBUGGING_SWITCH in texts:
+                self.ui.swipe_up()
+            elif WIRELESS_DEBUGGING_SWITCH not in texts and WIRELESS_DEBUGGING_ROW in texts:
+                self.ui.tap(self.ui.wait_until_still("text", WIRELESS_DEBUGGING_ROW))
+            time.sleep(1.0)
+        raise UiNotFound("%r never showed up" % PAIRING_ROW)
 
     def enter_pairing_code(self, code: str) -> None:
         """Types the code into the app's notification, the way a user has to."""
         self.device.adb.shell("cmd statusbar expand-notifications")
         self.ui.tap(self.ui.wait_for_attribute("text", "Enter pairing code"))
         self.ui.wait_for("com.android.systemui:id/remote_input_text")
-        self.device.input_text(code)
+        self.type_exactly(code)
         self.ui.tap(self.ui.wait_for("com.android.systemui:id/remote_input_send", enabled=True))
         self.device.adb.shell("cmd statusbar collapse")
+
+    def type_exactly(self, code: str, attempts: int = 3) -> None:
+        """`input text` can lose or reorder keys on a loaded emulator. A user sees that and types
+        again, so the field is checked against the code before anything is sent."""
+        field = "com.android.systemui:id/remote_input_text"
+        shown = None
+        for _ in range(attempts):
+            self.device.input_text(code)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                node = self.ui.find(field)
+                shown = None if node is None else node.get("text")
+                if shown == code:
+                    return
+                time.sleep(1.0)
+            self.device.press("KEYCODE_MOVE_END")
+            for _ in range(len(shown or code) + 2):
+                self.device.press("KEYCODE_DEL")
+        raise AssertionError("the pairing field never held %r; last text: %r" % (code, shown))
 
     def open_settings(self) -> None:
         self.ui.tap(self.ui.wait_for_attribute("content-desc", "Open navigation drawer"))
@@ -325,11 +382,17 @@ class AndroidSession:
         return self.device.notification(APP_PACKAGE, PROXY_NOTIFICATION_ID)
 
     def _wait_for_notification(self, matches, timeout: float, message: str) -> tuple:
+        seen = []
+
         def matching_notification():
             notification = self.notification()
+            seen[:] = [notification]
             return notification if notification and matches(notification) else None
 
-        return wait_until(matching_notification, timeout, message=message)
+        try:
+            return wait_until(matching_notification, timeout, message=message)
+        except AssertionError as error:
+            raise AssertionError("%s; the notification was %r" % (error, seen[0] if seen else None)) from error
 
     def wait_for_notification_title(self, title: str, timeout: float = 120.0) -> tuple:
         return self._wait_for_notification(
