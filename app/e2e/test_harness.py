@@ -6,6 +6,7 @@ import urllib.request
 
 import pytest
 
+from app.e2e.harness.adb import Adb, AdbError
 from app.e2e.harness.device import AndroidDevice
 from app.e2e.harness.diagnostics import artifact_dir, capture
 from app.e2e.harness.fake_ra_host import HostFakeRa
@@ -40,6 +41,7 @@ class FakeAdb:
     def __init__(self, outputs: dict) -> None:
         self.outputs = outputs
         self.commands: list = []
+        self.on_transport_restored: list = []
 
     def shell(self, command: str, check: bool = True, timeout: float = 120, stdin=None):
         self.commands.append(command)
@@ -169,6 +171,9 @@ def test_host_fake_ra_serves_and_resets(fake_ra):
 
 
 class FakeDevice:
+    def notification_dump(self) -> str:
+        return "NotificationRecord(0x1: pkg=com.raofflineproxy id=1)"
+
     def screenshot(self) -> bytes:
         return b"\x89PNG"
 
@@ -190,6 +195,7 @@ def test_diagnostics_capture_survives_a_failing_step(tmp_path):
     assert "btn_start_proxy" in (target / "window.xml").read_text()
     assert "MainActivity" in (target / "foreground.txt").read_text()
     assert "adb went away" in (target / "logcat.txt").read_text()
+    assert "pkg=com.raofflineproxy" in (target / "notifications.txt").read_text()
 
 
 def _login_database(directory, rows) -> None:
@@ -228,3 +234,56 @@ def test_cached_login_is_none_without_a_database(tmp_path):
     from app.e2e.harness.session import read_cached_login
 
     assert read_cached_login(tmp_path) is None
+
+
+class ScriptedAdb(Adb):
+    """An adb client whose device answers from a script instead of a real transport."""
+
+    def __init__(self, answers: list) -> None:
+        super().__init__("adb", "emulator-5554")
+        self.answers = list(answers)
+        self.calls: list = []
+
+    def _run_once(self, args, timeout, stdin):
+        self.calls.append(args)
+        returncode, stdout, stderr = self.answers.pop(0)
+        return subprocess.CompletedProcess(args, returncode, stdout=stdout, stderr=stderr)
+
+
+def test_adb_repeats_a_command_that_never_reached_a_dropped_transport(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.adb.time.sleep", lambda _seconds: None)
+    adb = ScriptedAdb(
+        [
+            (1, "", "adb: device offline\n"),
+            (1, "", "adb: device offline\n"),
+            (0, "ready\n", ""),
+            (0, "", ""),
+        ]
+    )
+    restored = []
+    adb.on_transport_restored.append(lambda: restored.append(True))
+
+    result = adb.shell("input keyevent KEYCODE_BACK")
+
+    assert result.returncode == 0
+    assert restored == [True]
+    assert adb.calls[-1] == ("shell", "input keyevent KEYCODE_BACK")
+
+
+def test_adb_does_not_repeat_a_command_that_ran_and_failed():
+    adb = ScriptedAdb([(1, "", "cat: /nope: No such file or directory\n")])
+
+    with pytest.raises(AdbError):
+        adb.shell("cat /nope")
+
+    assert len(adb.calls) == 1
+
+
+def test_forwards_are_added_again_once_the_transport_is_back():
+    adb = ScriptedAdb([(0, "", ""), (0, "", "")])
+    device = AndroidDevice(adb)
+    device.forward(18080, 8080)
+
+    adb.on_transport_restored[0]()
+
+    assert adb.calls == [("forward", "tcp:18080", "tcp:8080")] * 2

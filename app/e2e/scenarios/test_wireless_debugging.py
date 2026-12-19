@@ -63,15 +63,20 @@ def unpaired(device, fake_ra):
         yield session
 
 
-def wait_for_adb_setup(session: AndroidSession) -> None:
+def wait_for_adb_setup(session: AndroidSession, app_turns_it_on: bool = False) -> None:
     """Android 12 often misses an older Wireless debugging announcement. The app then asks the
-    user to turn Wireless debugging off and on, and the test does that once, like a user would."""
+    user to turn Wireless debugging off and on, and the test does that once, like a user would.
+    A loaded emulator can also lose its Wi-Fi, which switches Wireless debugging off; the user
+    turns it on again then, unless the app is meant to do it itself."""
     restarted = False
 
     def running_or_follow_hint():
         nonlocal restarted
         if session.proxy_service_running():
             return True
+        if not app_turns_it_on and not session.device.wireless_debugging_enabled():
+            session.enable_wireless_debugging()
+            return False
         if not restarted:
             notification = session.device.notification(APP_PACKAGE, ADB_SETUP_NOTIFICATION_ID)
             if notification and RESTART_HINT in (notification[1] or ""):
@@ -148,7 +153,7 @@ class TestWirelessDebugging:
         wireless.device.clear_logcat()
         wireless.tap_proxy_toggle(START_LABEL)
 
-        wait_for_adb_setup(wireless)
+        wait_for_adb_setup(wireless, app_turns_it_on=True)
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
         assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
         assert wireless.helper_running()

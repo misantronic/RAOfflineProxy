@@ -18,6 +18,7 @@ def capture(device: AndroidDevice, ui: Ui, target: Path) -> None:
         "screenshot.png": device.screenshot,
         "window.xml": lambda: ui.dump_xml() or ui.last_dump_output,
         "foreground.txt": device.foreground,
+        "notifications.txt": device.notification_dump,
         "logcat.txt": device.logcat,
     }
     for name, produce in steps.items():

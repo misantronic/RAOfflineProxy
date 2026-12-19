@@ -21,6 +21,13 @@ class AndroidDevice:
 
     def __init__(self, adb: Adb) -> None:
         self.adb = adb
+        self.forwards: dict = {}
+        adb.on_transport_restored.append(self.restore_forwards)
+
+    def restore_forwards(self) -> None:
+        """The adb server drops a device's forwards when its transport reconnects."""
+        for local_port, device_port in self.forwards.items():
+            self.adb._run_once(("forward", "tcp:%d" % local_port, "tcp:%d" % device_port), 30, None)
 
     def wait_for_boot(self, timeout: float = 600.0) -> None:
         self.adb.run("wait-for-device", timeout=timeout)
@@ -82,8 +89,10 @@ class AndroidDevice:
 
     def forward(self, local_port: int, device_port: int) -> None:
         self.adb.run("forward", "tcp:%d" % local_port, "tcp:%d" % device_port)
+        self.forwards[local_port] = device_port
 
     def remove_forward(self, local_port: int) -> None:
+        self.forwards.pop(local_port, None)
         self.adb.run("forward", "--remove", "tcp:%d" % local_port, check=False)
 
     def write_file(self, path: str, content: str) -> None:
@@ -140,7 +149,9 @@ class AndroidDevice:
         self.adb.shell("input keyevent %s" % keycode)
 
     def keyboard_shown(self) -> bool:
-        return "mInputShown=true" in self.adb.shell("dumpsys input_method", check=False).stdout
+        # Filtered on the device: the keyboard's whole dump is large and slow on an emulator.
+        result = self.adb.shell("dumpsys input_method | grep -c mInputShown=true", check=False)
+        return result.stdout.strip() not in ("", "0")
 
     def hide_keyboard(self) -> None:
         """BACK closes the soft keyboard but would cancel a dialog once it is gone."""
@@ -159,6 +170,24 @@ class AndroidDevice:
     def reconnect_wifi(self) -> None:
         self.adb.shell("svc wifi enable", check=False)
         self.adb.shell("cmd wifi connect-network AndroidWifi open", check=False)
+
+    def wifi_has_address(self) -> bool:
+        return "inet " in self.adb.shell("ip -4 addr show wlan0", check=False).stdout
+
+    def wait_for_wifi(self, timeout: float = 120.0, retry_after: float = 20.0) -> None:
+        """Wireless debugging needs a Wi-Fi network with an address. A loaded emulator drops its
+        Wi-Fi when the gateway answers too late, and reconnecting takes a while, so the attempts
+        are spaced out instead of restarting the connection that is still being set up."""
+        deadline = time.time() + timeout
+        next_attempt = 0.0
+        while time.time() < deadline:
+            if self.wifi_has_address():
+                return
+            if time.time() >= next_attempt:
+                self.reconnect_wifi()
+                next_attempt = time.time() + retry_after
+            time.sleep(2.0)
+        raise TimeoutError("Wi-Fi did not get an address within %.0fs" % timeout)
 
     def enable_developer_options(self, timeout: float = 60.0) -> None:
         """The setting alone is not enough: some images keep a "disabled" page until a Settings screen opens."""
@@ -202,17 +231,23 @@ class AndroidDevice:
         result = self.adb.shell("dumpsys activity services %s" % package, check=False)
         return service_class in result.stdout
 
+    def notification_dump(self) -> str:
+        return self.adb.shell("dumpsys notification --noredact", check=False, timeout=60).stdout
+
     def notification(self, package: str, notification_id: int) -> tuple | None:
         """(title, text) of one posted notification, or None when absent."""
-        dump = self.adb.shell("dumpsys notification --noredact", check=False).stdout
-        for record in NOTIFICATION_RECORD.split(dump)[1:]:
-            header = record.split("\n", 1)[0]
-            if "pkg=%s " % package not in header or " id=%d " % notification_id not in header:
-                continue
-            title = NOTIFICATION_TITLE.search(record)
-            text = NOTIFICATION_TEXT.search(record)
-            return (
-                title.group(1) if title else None,
-                text.group(1) if text else None,
-            )
-        return None
+        return find_notification(self.notification_dump(), package, notification_id)
+
+
+def find_notification(dump: str, package: str, notification_id: int) -> tuple | None:
+    for record in NOTIFICATION_RECORD.split(dump)[1:]:
+        header = record.split("\n", 1)[0]
+        if "pkg=%s " % package not in header or " id=%d " % notification_id not in header:
+            continue
+        title = NOTIFICATION_TITLE.search(record)
+        text = NOTIFICATION_TEXT.search(record)
+        return (
+            title.group(1) if title else None,
+            text.group(1) if text else None,
+        )
+    return None
