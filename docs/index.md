@@ -99,6 +99,10 @@ features:
           <img class="supported-platforms__logo--rounded" src="/pokedaisy.png" alt="PokeDaisy logo">
           <span>PokeDaisy</span>
         </div>
+        <div class="supported-platforms__item">
+          <img src="/fulldex.svg" alt="FullDex logo">
+          <span>FullDex</span>
+        </div>
       </div>
     </div>
     <div class="supported-platforms__group">
