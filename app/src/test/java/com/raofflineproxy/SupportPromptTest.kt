@@ -39,7 +39,7 @@ class SupportPromptTest {
 
     @Test
     fun quickAmounts_areOneTimeLinks() {
-        assertEquals(listOf(300, 500, 1000), DonationLinks.QUICK_ONE_TIME.map { it.amountCents })
+        assertEquals(listOf(500, 1000, 1500), DonationLinks.QUICK_ONE_TIME.map { it.amountCents })
         assertEquals(DonationLinks.QUICK_ONE_TIME, DonationLinks.QUICK_ONE_TIME.filter { it in DonationLinks.ONE_TIME })
     }
 

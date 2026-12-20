@@ -33,15 +33,12 @@ DOCS_URL = "https://raofflineproxy.com/introduction.html"
 
 # The Android app's DonationLinks: (label, Stripe link, amount in cents).
 MONTHLY_AMOUNTS = [
-    ("$1 / month", "https://buy.stripe.com/7sYcN7ghBd108DZ5xlbwk08", 100),
-    ("$3 / month", "https://buy.stripe.com/6oUaEZc1l6CC3jFe3Rbwk09", 300),
     ("$5 / month", "https://buy.stripe.com/3cIeVf5CX4uubQb8Jxbwk0a", 500),
     ("$8 / month", "https://buy.stripe.com/aFafZj1mH7GG8DZbVJbwk0b", 800),
     ("$10 / month", "https://buy.stripe.com/6oU8wRc1lf989I31h5bwk0c", 1000),
     ("$15 / month", "https://buy.stripe.com/5kQ3cxe9t2mm2fB0d1bwk0d", 1500),
 ]
 ONE_TIME_AMOUNTS = [
-    ("$3", "https://buy.stripe.com/3cIfZj9Tdgdc07t6Bpbwk0g", 300),
     ("$5", "https://buy.stripe.com/8x2eVf7L53qq4nJe3Rbwk0h", 500),
     ("$8", "https://buy.stripe.com/dRmaEZ0iD8KK07te3Rbwk0i", 800),
     ("$10", "https://buy.stripe.com/eVqbJ33uP0eeaM77Ftbwk0j", 1000),
