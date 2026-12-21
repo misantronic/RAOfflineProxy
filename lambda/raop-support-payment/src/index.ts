@@ -22,7 +22,7 @@ const SES_SENDER_EMAIL = process.env.SES_SENDER_EMAIL ?? 'donations@raofflinepro
 const RA_HOST = 'https://retroachievements.org';
 const PORTAL_RETURN_URL = 'https://raofflineproxy.com';
 
-const MIN_AMOUNT_CENTS = 100;
+const MIN_AMOUNT_CENTS = 500;
 const MAX_AMOUNT_CENTS = 100_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

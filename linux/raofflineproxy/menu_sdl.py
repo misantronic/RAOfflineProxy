@@ -181,8 +181,6 @@ USAGE_STATS_DISABLE_LABEL = "Disable usage stats"
 # of preset tiers, each its own Payment Link/QR image.
 SUPPORT_ONETIME_QR = ASSETS_DIR / "support_qr_onetime.png"
 SUPPORT_MONTHLY_TIERS: list[tuple[str, str, Path]] = [
-    ("$1 / month", "monthly_1", ASSETS_DIR / "support_qr_monthly_1.png"),
-    ("$3 / month", "monthly_3", ASSETS_DIR / "support_qr_monthly_3.png"),
     ("$5 / month", "monthly_5", ASSETS_DIR / "support_qr_monthly_5.png"),
     ("$8 / month", "monthly_8", ASSETS_DIR / "support_qr_monthly_8.png"),
     ("$10 / month", "monthly_10", ASSETS_DIR / "support_qr_monthly_10.png"),

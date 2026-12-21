@@ -10,6 +10,11 @@ set -euo pipefail
 # "python" first: on Windows, "python3" can be the Microsoft Store stub.
 PYTHON="$(command -v python || command -v python3)"
 
+# The Windows runner image has no unzip.
+extract_zip() {
+    "${PYTHON}" -m zipfile -e "$1" "$2"
+}
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENDOR_DIR="${SCRIPT_DIR}/vendor"
 TMP_DIR="$(mktemp -d)"
@@ -24,7 +29,7 @@ curl -fsSL -o "${TMP_DIR}/${ZIP_NAME}" "https://www.python.org/ftp/python/${PYTH
 
 rm -rf "${VENDOR_DIR}/python"
 mkdir -p "${VENDOR_DIR}/python"
-unzip -q "${TMP_DIR}/${ZIP_NAME}" -d "${VENDOR_DIR}/python"
+extract_zip "${TMP_DIR}/${ZIP_NAME}" "${VENDOR_DIR}/python"
 
 echo "Fetching pygame ${PYGAME_VERSION} (cp313, win_amd64)..."
 "${PYTHON}" -m pip download "pygame==${PYGAME_VERSION}" \
@@ -38,7 +43,7 @@ echo "Fetching pygame ${PYGAME_VERSION} (cp313, win_amd64)..."
 # A wheel is a zip; its pygame/ package carries SDL2 and friends as DLLs.
 rm -rf "${VENDOR_DIR}/site"
 mkdir -p "${VENDOR_DIR}/site"
-unzip -q "${TMP_DIR}"/pygame-*.whl -d "${VENDOR_DIR}/site"
+extract_zip "${TMP_DIR}"/pygame-*.whl "${VENDOR_DIR}/site"
 rm -rf "${VENDOR_DIR}/site"/*.dist-info "${VENDOR_DIR}/site"/*.data
 
 echo "Created ${VENDOR_DIR}/python and ${VENDOR_DIR}/site"
