@@ -432,6 +432,10 @@ def group_games_by_platform(games: list) -> list[tuple[int, list]]:
     return sorted(groups.items(), key=lambda group: (group[0] == 0, console_name(group[0]).lower()))
 
 
+STORAGE_NOTICE_DELAY_SECONDS = 0.3
+STORAGE_NOTICE_TEXT = "Updating the game list, please wait..."
+
+
 class MenuSdlSession:
     def __init__(
         self, command_runner: str, surface, width: int, height: int, pygame
@@ -451,7 +455,7 @@ class MenuSdlSession:
         self.selected_index = 0
         self.scroll_offset = 0
         self.message: tuple[str, float] | None = None
-        self.storage = Storage()
+        self.storage = self.open_storage()
         self.cached_games = []
         self.queued_count = 0
         self.queue_confirm_text: str | None = None
@@ -540,6 +544,42 @@ class MenuSdlSession:
 
         self.refresh_main_menu_state(force=True)
         self.refresh_cached_games()
+
+    def open_storage(self) -> Storage:
+        """Opens the storage on a worker thread. The first open after an update can index the
+        whole library, and a window that handles no events for that long is reported as not
+        responding."""
+        opened: list[Storage] = []
+        errors: list[Exception] = []
+
+        def worker() -> None:
+            try:
+                opened.append(Storage())
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        thread.join(STORAGE_NOTICE_DELAY_SECONDS)
+        if thread.is_alive():
+            self.render_storage_notice()
+        while thread.is_alive():
+            # Buttons pressed now must not act on the menu once it appears. A close request
+            # stays queued and is handled by the first frame.
+            self.pygame.event.get(exclude=self.pygame.QUIT)
+            thread.join(1 / FPS)
+        if errors:
+            raise errors[0]
+        return opened[0]
+
+    def render_storage_notice(self) -> None:
+        font = self.load_font(max(20, self.height // 30))
+        text = font.render(STORAGE_NOTICE_TEXT, False, SELECTED_COLOR)
+        self.surface.fill(BACKGROUND_COLOR)
+        self.surface.blit(
+            text, text.get_rect(center=(self.width // 2, self.height // 2))
+        )
+        self.pygame.display.flip()
 
     def load_font(self, size: int, bold: bool = False):
         menu_font = platforms.current().menu_font

@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -511,6 +512,44 @@ class MenuLayoutTests(unittest.TestCase):
 
         self.assertEqual(session.view, "controller_calibration")
         self.assertEqual(session.calibration_step, "confirm")
+
+    def test_slow_storage_open_keeps_handling_window_events(self) -> None:
+        session = menu_sdl.MenuSdlSession.__new__(menu_sdl.MenuSdlSession)
+        release = threading.Event()
+        opened = object()
+        polls: list[object] = []
+
+        def slow_storage():
+            self.assertTrue(release.wait(10))
+            return opened
+
+        class FakeEvent:
+            @staticmethod
+            def get(exclude=None):
+                polls.append(exclude)
+                if len(polls) == 3:
+                    release.set()
+                return []
+
+        session.pygame = type("FakePygame", (), {"QUIT": 256, "event": FakeEvent})()
+
+        with (
+            patch.object(menu_sdl, "Storage", side_effect=slow_storage),
+            patch.object(menu_sdl, "STORAGE_NOTICE_DELAY_SECONDS", 0),
+            patch.object(session, "render_storage_notice") as notice,
+        ):
+            self.assertIs(session.open_storage(), opened)
+
+        notice.assert_called_once_with()
+        self.assertGreaterEqual(len(polls), 3)
+        self.assertEqual(set(polls), {256})
+
+    def test_storage_open_error_reaches_the_caller(self) -> None:
+        session = menu_sdl.MenuSdlSession.__new__(menu_sdl.MenuSdlSession)
+
+        with patch.object(menu_sdl, "Storage", side_effect=OSError("disk")):
+            with self.assertRaisesRegex(OSError, "disk"):
+                session.open_storage()
 
     def test_init_skips_calibration_when_mapping_exists(self) -> None:
         surface = object()
