@@ -40,6 +40,7 @@ from .utils import (
 MAX_RETRIES = 5
 GENESIS_HASH = "genesis"
 MAX_AWARD_OFFSET_SECONDS = 14 * 24 * 60 * 60
+ALREADY_UNLOCKED_ERROR = "already has this achievement unlocked"
 LOGGER = logging.getLogger("raofflineproxy")
 
 
@@ -272,6 +273,13 @@ def send_award(award: dict, config_data: dict, credentials: dict) -> tuple[str, 
 
     error = payload.get("Error") or "Server returned Success:false"
     lowered = error.lower()
+    if ALREADY_UNLOCKED_ERROR in lowered:
+        # The award reached the account earlier, for example when the reply to the first
+        # attempt timed out, so there is nothing left to send.
+        LOGGER.info(
+            "Flush: already unlocked on server: achievementId=%s", award["achievementId"]
+        )
+        return "success", ""
     if any(
         keyword in lowered for keyword in ("invalid", "token", "credentials", "user")
     ):
