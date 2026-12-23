@@ -27,6 +27,7 @@ from .config import (
     upstream_host,
 )
 from .flusher import flush_pending_awards
+from .game_indexer import GameIndexer
 from .image_cache import (
     IMAGE_PATH_PREFIXES,
     resolve_cached_static_asset,
@@ -1334,6 +1335,7 @@ def run_proxy_service(
     cache_queue_worker = CacheQueueWorker(server)
     folder_watcher = FolderWatcher(server)
     usage_reporter = UsageReporter(server)
+    game_indexer = GameIndexer(storage)
 
     try:
         serving_thread = threading.Thread(
@@ -1344,6 +1346,7 @@ def run_proxy_service(
         serving_thread.start()
 
         migrate_user_case_in_cache_keys(storage)
+        game_indexer.start()
         initial_online = server.refresh_reachability(force_probe=True)
         save_online_state(initial_online)
         if initial_online:
@@ -1371,6 +1374,7 @@ def run_proxy_service(
                 cache_queue_worker,
                 folder_watcher,
                 usage_reporter,
+                game_indexer,
             ]
         )
         usage_stats.flush()

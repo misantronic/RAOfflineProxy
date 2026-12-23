@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,14 @@ GAME_META_INDEX_BATCH = 50
 INSERT_GAME_META = (
     "INSERT OR REPLACE INTO cached_game_meta(cacheKey, gameId, title, imagePath, consoleId) "
     "VALUES(?, ?, ?, ?, ?)"
+)
+# The background indexer reads an entry before it writes its index row, so the entry may have
+# been removed or indexed by a newer write meanwhile.
+BACKFILL_GAME_META = (
+    "INSERT OR REPLACE INTO cached_game_meta(cacheKey, gameId, title, imagePath, consoleId) "
+    "SELECT ?, ?, ?, ?, ? "
+    "WHERE EXISTS (SELECT 1 FROM api_cache WHERE cacheKey = ?) "
+    "AND NOT EXISTS (SELECT 1 FROM cached_game_meta WHERE cacheKey = ? AND consoleId IS NOT NULL)"
 )
 
 VENDORED_SQLITE_DIR = Path(__file__).resolve().parent.parent / "vendor" / "sqlite"
@@ -83,6 +91,7 @@ class Storage:
         )
         self._json_state: dict[str, Any] | None = None
         self._connection = None
+        self._closed = False
 
         if self._use_sqlite:
             self._connection = sqlite3.connect(
@@ -90,7 +99,6 @@ class Storage:
             )
             self._connection.row_factory = sqlite3.Row
             self._initialize_sqlite()
-            self._index_missing_game_meta()
             self._import_legacy_json()
         else:
             self._initialize_json()
@@ -101,6 +109,7 @@ class Storage:
 
     def close(self) -> None:
         with self._lock:
+            self._closed = True
             if self._connection is not None:
                 self._connection.close()
 
@@ -292,16 +301,24 @@ class Storage:
                     len(awards),
                     self._json_path.name,
                 )
-        self._index_missing_game_meta()
-        es_export.export_cached_game_ids(self)
 
-    def _index_missing_game_meta(self) -> None:
+    def index_missing_game_meta(self, should_stop: Callable[[], bool] = lambda: False) -> int:
         """Indexes entries written before cached_game_meta existed, by the JSON import, or by an
         older version after a downgrade (its deletes and renames still reach the table through
         the triggers). Rows without a console id were written before that column existed and
-        are indexed again. A library of 1000 games takes about half a minute, once."""
+        are indexed again. It reads every such entry, minutes on a large library, so it runs in
+        the background (game_indexer) and never while the storage opens. Stopped, it goes on
+        where it left off next time. Returns the number of entries indexed."""
+        if not self._use_sqlite:
+            return 0
         assert self._connection is not None
+
+        def stopped() -> bool:
+            return self._closed or should_stop()
+
         with self._lock:
+            if stopped():
+                return 0
             row_ids = [
                 int(row[0])
                 for row in self._connection.execute(
@@ -315,20 +332,32 @@ class Storage:
                 ).fetchall()
             ]
         if not row_ids:
-            return
+            return 0
         LOGGER.info("Indexing %d cached game entries", len(row_ids))
+        indexed = 0
         for start in range(0, len(row_ids), GAME_META_INDEX_BATCH):
             meta_rows = []
             for row_id in row_ids[start:start + GAME_META_INDEX_BATCH]:
                 with self._lock:
+                    if stopped():
+                        break
                     row = self._connection.execute(
                         "SELECT cacheKey, responseBody FROM api_cache WHERE id = ?", (row_id,)
                     ).fetchone()
                 if row is not None:
                     meta_rows.append(game_meta_row(row["cacheKey"], row["responseBody"]))
             with self._lock:
-                self._connection.executemany(INSERT_GAME_META, meta_rows)
-                self._connection.commit()
+                if self._closed:
+                    break
+                with self._connection:
+                    self._connection.executemany(
+                        BACKFILL_GAME_META, [(*meta, meta[0], meta[0]) for meta in meta_rows]
+                    )
+            indexed += len(meta_rows)
+            if stopped():
+                break
+        LOGGER.info("Indexed %d of %d cached game entries", indexed, len(row_ids))
+        return indexed
 
     def _initialize_json(self) -> None:
         with self._lock:
@@ -620,6 +649,16 @@ class Storage:
             for meta in metas
             if meta is not None and (game_id is None or meta["gameId"] == game_id)
         ]
+
+    def count_indexed_game_meta(self) -> int:
+        if not self._use_sqlite:
+            return 0
+        assert self._connection is not None
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT COUNT(*) FROM cached_game_meta WHERE consoleId IS NOT NULL"
+            ).fetchone()
+        return int(row[0])
 
     def cache_summaries_by_prefix(self, prefix: str) -> list[dict]:
         if self._use_sqlite:

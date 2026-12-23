@@ -58,6 +58,7 @@ from .emulators.retroarch_cfg import (
 from .image_cache import shutdown_image_downloads
 from . import cache_budget, cache_keys, cache_queue, usage_report, usage_stats
 from .console_names import CONSOLE_NAMES, console_name
+from .game_indexer import GameIndexer
 from .rom_browser import (
     format_clock_time,
     AddRomResult,
@@ -143,6 +144,8 @@ LEFT_MARGIN = 32
 GROUP_GAP = 14
 MAIN_MENU_STATE_REFRESH_SECONDS = 1.0
 CACHE_COUNTS_REFRESH_SECONDS = 5.0
+# Indexing changes the list all the time, and reloading thousands of games stalls a handheld.
+INDEX_PROGRESS_REFRESH_SECONDS = 30
 PREVIEW_RETRY_SECONDS = 2.0
 # Scrolling past a game loads nothing: decoding a cover or starting its download on the
 # Miyoo's single core would stall every step of the scroll.
@@ -546,9 +549,9 @@ class MenuSdlSession:
         self.refresh_cached_games()
 
     def open_storage(self) -> Storage:
-        """Opens the storage on a worker thread. The first open after an update can index the
-        whole library, and a window that handles no events for that long is reported as not
-        responding."""
+        """Opens the storage on a worker thread. Opening can take a while, for example when it
+        imports the old JSON store, and a window that handles no events for that long is reported
+        as not responding."""
         opened: list[Storage] = []
         errors: list[Exception] = []
 
@@ -621,7 +624,9 @@ class MenuSdlSession:
         return font
 
     def run(self) -> None:
+        game_indexer = GameIndexer(self.storage)
         try:
+            game_indexer.start()
             first_frame = True
             while self.running:
                 self.handle_events()
@@ -634,6 +639,7 @@ class MenuSdlSession:
                     first_frame = False
                 self.clock.tick(FPS)
         finally:
+            game_indexer.stop()
             close_input_devices(self.input_handles)
             self.storage.close()
 
@@ -1922,14 +1928,15 @@ class MenuSdlSession:
         self.achievement_preview_game_id = None
         self.achievement_preview_title = None
 
-    def read_cache_counts(self) -> tuple[int, int]:
+    def read_cache_counts(self) -> tuple[int, int, int]:
         return (
             self.storage.count_cache_by_prefix(cache_keys.PREFIX_PATCH),
             cache_queue.count(self.storage),
+            self.storage.count_indexed_game_meta(),
         )
 
     def refresh_cache_counts(self) -> None:
-        """Follows the proxy service's background queue while the menu is open: cheap counts
+        """Follows the background queue and game indexer while the menu is open: cheap counts
         every few seconds, the full game list only once they changed."""
         if self.view not in ("main", "cached_games", "platform_games"):
             return
@@ -1937,10 +1944,23 @@ class MenuSdlSession:
         if now - getattr(self, "cache_counts_checked_at", 0.0) < CACHE_COUNTS_REFRESH_SECONDS:
             return
         self.cache_counts_checked_at = now
-        if self.read_cache_counts() != getattr(self, "cache_counts", None):
+        if self.cached_games_changed(now):
+            self.index_reloaded_at = now
             self.refresh_cached_games()
+            # Indexing moves games out of the "unknown console" group, which may empty it.
+            if self.view == "platform_games" and not self.platform_games():
+                self.close_platform_games()
         elif self.view == "cached_games":
             self.queue_status = self.read_queue_status()
+
+    def cached_games_changed(self, now: float) -> bool:
+        counts = self.read_cache_counts()
+        previous = getattr(self, "cache_counts", None)
+        if counts == previous:
+            return False
+        if previous is None or counts[:2] != previous[:2]:
+            return True
+        return now - getattr(self, "index_reloaded_at", 0.0) >= INDEX_PROGRESS_REFRESH_SECONDS
 
     def read_queue_status(self) -> str | None:
         if getattr(self, "queued_count", 0) <= 0:

@@ -159,7 +159,7 @@ def queued_rom_paths(storage: Storage, normalize) -> set[str]:
     }
 
 
-class _FileLock:
+class FileLock:
     """A lock shared by every process on the device: the menu, the CLI and the proxy service
     each open their own Storage, but drain one queue within one budget."""
 
@@ -221,7 +221,7 @@ class _HeldLock:
         try:
             yield
         finally:
-            self.acquired = _FileLock._acquire(self.handle, self.shared, True, should_abort)
+            self.acquired = FileLock._acquire(self.handle, self.shared, True, should_abort)
 
 
 def _unlock(handle) -> None:
@@ -234,12 +234,12 @@ def _unlock(handle) -> None:
 
 # Only one caller drains at a time: a bulk run's first batch waits for it, the service's worker
 # skips its round.
-drain_lock = _FileLock(DRAIN_LOCK_FILE)
+drain_lock = FileLock(DRAIN_LOCK_FILE)
 # Held (shared) for a whole drain, also while it waits for its pace with drain_lock released.
-draining_lock = _FileLock(DRAINING_LOCK_FILE)
+draining_lock = FileLock(DRAINING_LOCK_FILE)
 # Held (shared) while a bulk run hashes and runs its first batch; the service's worker stands
 # down meanwhile so it never drains a queue that is still filling.
-bulk_run_lock = _FileLock(BULK_RUN_LOCK_FILE)
+bulk_run_lock = FileLock(BULK_RUN_LOCK_FILE)
 
 
 def draining_elsewhere() -> bool:

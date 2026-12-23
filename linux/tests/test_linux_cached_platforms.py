@@ -54,6 +54,7 @@ class ConsoleIdStorageTests(unittest.TestCase):
         self.store.close()
 
         self.store = storage.Storage(database_path=self.database_path)
+        self.store.index_missing_game_meta()
 
         self.assertEqual({10: 4, 30: 0}, self.console_ids())
         unindexed = self.store._connection.execute(
@@ -76,6 +77,9 @@ class ConsoleIdStorageTests(unittest.TestCase):
         self.store.close()
 
         self.store = storage.Storage(database_path=self.database_path)
+
+        self.assertEqual({10: 0}, self.console_ids())
+        self.store.index_missing_game_meta()
 
         self.assertEqual({10: 4}, self.console_ids())
 
@@ -180,6 +184,34 @@ class PlatformMenuTests(unittest.TestCase):
         session.go_back()
         self.assertEqual("platform_games", session.view)
         self.assertEqual(1, session.selected_index)
+
+    def test_an_open_platform_that_indexing_emptied_is_closed(self) -> None:
+        session = menu_session([game(1, "Tetris", 0)])
+        session.selected_index = 0
+        session.activate_selected()
+        session.cache_counts = (1, 0, 0)
+        session.read_cache_counts = lambda: (1, 0, 1)
+
+        def refresh() -> None:
+            session.cached_games = [game(1, "Tetris", 4)]
+
+        session.refresh_cached_games = refresh
+
+        session.refresh_cache_counts()
+
+        self.assertEqual("cached_games", session.view)
+
+    def test_index_progress_alone_reloads_the_list_only_now_and_then(self) -> None:
+        session = menu_session(GAMES)
+        session.cache_counts = (5, 0, 0)
+        session.index_reloaded_at = 100.0
+
+        session.read_cache_counts = lambda: (5, 0, 50)
+        self.assertFalse(session.cached_games_changed(105.0))
+        self.assertTrue(session.cached_games_changed(100.0 + menu_sdl.INDEX_PROGRESS_REFRESH_SECONDS))
+
+        session.read_cache_counts = lambda: (6, 0, 50)
+        self.assertTrue(session.cached_games_changed(105.0))
 
     def test_leaving_an_emptied_platform_returns_to_the_platform_list(self) -> None:
         session = menu_session(GAMES)
