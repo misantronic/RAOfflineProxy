@@ -169,8 +169,13 @@ internal sealed class AdbFileCommand {
         override fun render() = "cat ${quote(target.tempPath)}"
     }
 
+    /** Does nothing without the temp file: a repeated `cat missing > config` would empty the config.
+     *  The caller reads the file back. */
     data class CommitTemp(val target: AdbFileTarget) : AdbFileCommand() {
-        override fun render() = "cat ${quote(target.tempPath)} > ${quote(target.path)} && rm -f ${quote(target.tempPath)}"
+        override fun render(): String {
+            val temp = quote(target.tempPath)
+            return "[ ! -e $temp ] || { cat $temp > ${quote(target.path)} && rm -f $temp; }"
+        }
     }
 
     data class RemoveTemp(val target: AdbFileTarget) : AdbFileCommand() {
