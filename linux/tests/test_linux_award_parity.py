@@ -507,6 +507,56 @@ class LinuxAwardParityTests(unittest.TestCase):
         finally:
             flusher.http_post = original_http_post
 
+    def test_flush_clears_award_already_unlocked_on_server(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
+            original_resolve_credentials = flusher.resolve_credentials
+            original_refresh = flusher.refresh_and_load_achievement_ids
+            original_http_post = flusher.http_post
+            original_sleep = flusher.time.sleep
+            try:
+                store.upsert_pending_award(self.award(22))
+                flusher.resolve_credentials = lambda *_args, **_kwargs: {
+                    "user": "testuser",
+                    "token": "current-valid-token",
+                }
+                flusher.refresh_and_load_achievement_ids = (
+                    lambda *_args, **_kwargs: (set(), [], {})
+                )
+                flusher.http_post = lambda *_args, **_kwargs: (
+                    200,
+                    "OK",
+                    '{"Success":false,"Error":"User already has this achievement unlocked."}',
+                )
+                flusher.time.sleep = lambda _seconds: None
+
+                outcome = flusher.flush_pending_awards(store, {})
+
+                self.assertEqual(outcome.flushed, 1)
+                self.assertEqual(outcome.pending_remaining, 0)
+                self.assertEqual(store.get_pending_awards(), [])
+            finally:
+                flusher.resolve_credentials = original_resolve_credentials
+                flusher.refresh_and_load_achievement_ids = original_refresh
+                flusher.http_post = original_http_post
+                flusher.time.sleep = original_sleep
+                store.close()
+
+    def test_send_award_still_reports_unknown_user_as_auth_error(self) -> None:
+        original_http_post = flusher.http_post
+        try:
+            flusher.http_post = lambda *_args, **_kwargs: (
+                200,
+                "OK",
+                '{"Success":false,"Error":"Unknown user."}',
+            )
+            outcome, _message = flusher.send_award(
+                self.award(22), {}, {"user": "testuser", "token": "tok"}
+            )
+            self.assertEqual(outcome, "auth_error")
+        finally:
+            flusher.http_post = original_http_post
+
     def test_flush_pending_awards_does_not_invalidate_token_on_per_award_auth_error(
         self,
     ) -> None:
