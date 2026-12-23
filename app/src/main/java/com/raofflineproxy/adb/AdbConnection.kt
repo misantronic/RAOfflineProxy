@@ -18,10 +18,16 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.security.PrivateKey
 import java.security.cert.Certificate
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 private const val TAG = "RAProxy/Adb"
 private const val DEVICE_NAME = "RAOfflineProxy"
+private const val OPEN_TIMEOUT_MS = 5_000L
+private const val OPEN_ATTEMPTS = 3
 
 internal fun adbKeyDirectory(context: Context): File = File(context.noBackupFilesDir, "adb")
 
@@ -41,7 +47,13 @@ internal class AppAdbConnectionManager(private val keys: AdbKeyMaterial) : AbsAd
 
 internal class AdbConnectionShell(private val manager: AbsAdbConnectionManager) : RestrictedAdbShell {
     override fun run(command: AdbFileCommand, stdin: ByteArray?): ShellResult {
-        manager.openStream(AdbShellProtocol.destination(command.render())).use { stream ->
+        val destination = AdbShellProtocol.destination(command.render())
+        val opened = retryWhileStuck(
+            OPEN_ATTEMPTS,
+            OPEN_TIMEOUT_MS,
+            onStuck = { Log.w(TAG, "shell ${command::class.simpleName} did not open, attempt $it") }
+        ) { manager.openStream(destination) }
+        opened.use { stream ->
             val output = stream.openOutputStream()
             AdbShellProtocol.stdinPackets(stdin ?: ByteArray(0)).forEach { output.write(it) }
             output.flush()
@@ -50,6 +62,32 @@ internal class AdbConnectionShell(private val manager: AbsAdbConnectionManager) 
             return result
         }
     }
+}
+
+/** libadb 3.1.1 sends OPEN and then waits for the answer without checking whether it is already
+ *  there (MuntashirAkon/libadb-android#36). A fast answer gets lost and openStream() never returns.
+ *  An interrupt ends that wait. The device may have started the command anyway, so every command
+ *  has to be safe to run twice. */
+internal fun <T> retryWhileStuck(attempts: Int, timeoutMs: Long, onStuck: (attempt: Int) -> Unit, block: () -> T): T {
+    repeat(attempts) { index ->
+        val task = FutureTask(block)
+        thread(name = "adb-open", isDaemon = true) { task.run() }
+        try {
+            return try {
+                task.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                // cancel() fails when the result arrived just now.
+                if (task.cancel(true)) {
+                    onStuck(index + 1)
+                    return@repeat
+                }
+                task.get()
+            }
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+    throw IOException("ADB stream did not open")
 }
 
 private class BufferFirstInputStream(private val stream: AdbStream) : InputStream() {

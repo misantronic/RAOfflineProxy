@@ -21,7 +21,7 @@ class AdbFileCommandsTest {
         assertEquals("pidof 'com.retroarch.aarch64'", AdbFileCommand.IsRunning(target).render())
         assertEquals("cat $cfg", AdbFileCommand.Read(target).render())
         assertEquals("cat > $tmpPath", AdbFileCommand.WriteTemp(target).render())
-        assertEquals("cat $tmpPath > $cfg && rm -f $tmpPath", AdbFileCommand.CommitTemp(target).render())
+        assertEquals("[ ! -e $tmpPath ] || { cat $tmpPath > $cfg && rm -f $tmpPath; }", AdbFileCommand.CommitTemp(target).render())
         assertTrue(AdbFileCommand.EnsureBackup(target).render().startsWith("test -e '/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.raofflineproxy.cfg' || "))
     }
 
