@@ -21,9 +21,10 @@ _IMAGE_DOWNLOAD_POOL_SIZE = 4
 _LOWEST_PRIORITY = 19
 
 
-def _lower_thread_priority() -> None:
-    """Image downloads are best-effort, and a TLS handshake costs a handheld's single core
-    hundreds of milliseconds: at the lowest priority it never stalls the menu or the proxy."""
+def lower_thread_priority() -> None:
+    """For best-effort background work: a TLS handshake or parsing a large game costs a
+    handheld's single core a lot, and at the lowest priority it gives way to the menu and the
+    proxy."""
     if not sys.platform.startswith("linux"):
         return
     try:
@@ -33,7 +34,7 @@ def _lower_thread_priority() -> None:
 
 
 _image_download_executor = ThreadPoolExecutor(
-    max_workers=_IMAGE_DOWNLOAD_POOL_SIZE, initializer=_lower_thread_priority
+    max_workers=_IMAGE_DOWNLOAD_POOL_SIZE, initializer=lower_thread_priority
 )
 # Long-lived on purpose: each worker keeps its HTTPS connection to the media server between
 # games, see _fetch_image. Normal priority: a batch waits for these downloads, and on a busy

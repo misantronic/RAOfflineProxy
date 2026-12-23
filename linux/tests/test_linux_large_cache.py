@@ -175,7 +175,7 @@ class CachedGameMetaTests(LargeCacheTestCase):
 
         self.assertEqual(set(), self.meta_keys())
 
-    def test_entries_written_without_the_index_are_indexed_on_open(self) -> None:
+    def test_entries_written_without_the_index_are_indexed_later(self) -> None:
         database_path = Path(self._temp_dir.name) / "test.sqlite3"
         self.store._connection.execute(
             "INSERT INTO api_cache(cacheKey, responseBody, cachedAt, firstCachedAt) VALUES(?, ?, 1, 1)",
@@ -185,6 +185,7 @@ class CachedGameMetaTests(LargeCacheTestCase):
         self.store.close()
 
         self.store = storage.Storage(database_path=database_path)
+        self.store.index_missing_game_meta()
 
         self.assertEqual("Kirby", rom_browser.find_cached_game(self.store, 40).title)
 
