@@ -25,7 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -65,11 +67,15 @@ private val NORMALIZED_PATCH_ID_REGEX = Regex(""""ID"\s*:\s*(\d+)""")
 private val NORMALIZED_PATCH_MARKER_REGEX = Regex("""^patch:(\d+)$""")
 
 // These requests mutate state on the RA server — do not serve from cache offline
-private val AWARD_ACTIONS = setOf("awardachievement", "submitlbentry")
+private const val LEADERBOARD_ACTION = "submitlbentry"
+private val AWARD_ACTIONS = setOf("awardachievement", LEADERBOARD_ACTION)
 
 // Offline: return a canned success response instead of hitting the server
 private val FAKE_OFFLINE_SUCCESS_ACTIONS = setOf("ping", "postactivity")
 private val LAST_PLAYED_ACTIONS = setOf("ping", "startsession")
+
+// Older rcheevos versions announce a session with postactivity instead of startsession
+private val SESSION_START_ACTIONS = setOf("startsession", "postactivity")
 
 // These requests are safe to cache and serve offline
 private val CACHEABLE_ACTIONS = setOf("patch", "achievementsets", "gameid", "achievements", "hashlibrary", "login2", "unlocks")
@@ -132,6 +138,7 @@ class ProxyServer(
 ) {
     @Volatile private var executor = newExecutor()
     private val pendingAwardLock = ReentrantLock()
+    private val sessionOrigins = SessionOrigins()
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
@@ -300,7 +307,7 @@ class ProxyServer(
         return try {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", proxyUserAgent(userAgent))
+                .header("User-Agent", userAgent)
                 .build()
             sharedHttpClient.newCall(request).execute().use { response ->
                 val bytes = response.body.bytes()
@@ -345,52 +352,128 @@ class ProxyServer(
         }
 
         return when {
+            action == LEADERBOARD_ACTION -> handleLeaderboardEntry(path, rawBody, headers)
             action in AWARD_ACTIONS -> handleAwardRequest(path, rawBody, headers)
-            isHardcoreRequest(path, rawBody) -> {
-                Log.i(TAG, "Hardcore request — bypassing cache, forwarding directly")
-                val upstream = forwardToRA(method, path, rawBody, headers)
-                if (upstream != null) okJson(upstream) else errorJson(503, "upstream unavailable")
-            }
-            action in FAKE_OFFLINE_SUCCESS_ACTIONS && !isOnline() -> {
-                Log.i(TAG, "Fake success offline: action=$action")
-                okJson("""{"Success":true}""")
-            }
-            action == "startsession" && !isOnline() -> handleStartSessionRequest(path, rawBody)
+            action in SESSION_START_ACTIONS -> handleSessionStart(method, path, rawBody, action, headers)
+            action in FAKE_OFFLINE_SUCCESS_ACTIONS && !isOnline() -> fakeOfflineSuccess(action)
+            action == "ping" -> handleOnlinePing(method, path, rawBody, headers)
             isOnline() -> handleOnlineRequest(method, path, rawBody, action, headers)
             else -> handleOfflineRequest(path, rawBody, action)
         }
     }
 
+    private fun fakeOfflineSuccess(action: String?): ProxyResponse {
+        Log.i(TAG, "Fake success offline: action=$action")
+        return okJson("""{"Success":true}""")
+    }
+
     private fun isHardcoreRequest(path: String, rawBody: String): Boolean =
         proxyIsHardcoreRequest(path, rawBody)
 
-    private fun handleAwardRequest(path: String, rawBody: String, headers: Map<String, String>): ProxyResponse {
-        if (isHardcoreRequest(path, rawBody)) {
-            Log.w(TAG, "Rejecting hardcore award — hardcore mode is not supported by this proxy")
-            return errorJson(403, "hardcore_not_supported")
-        }
+    private fun isLiveSession(path: String, rawBody: String): Boolean =
+        sessionOrigins.isLive(requestGameHash(path, rawBody))
 
+    private fun handleSessionStart(
+        method: String,
+        path: String,
+        rawBody: String,
+        action: String?,
+        headers: Map<String, String>
+    ): ProxyResponse {
+        val gameHash = requestGameHash(path, rawBody)
         if (isOnline()) {
-            return when (val upstream = forwardToRAResult("POST", path, rawBody, headers)) {
+            when (val upstream = forwardToRAResult(method, path, rawBody, headers)) {
                 is UpstreamResult.Success -> {
-                    schedulePostAwardCacheRefresh(path, rawBody, headers)
-                    ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+                    sessionOrigins.record(gameHash, live = shouldCacheResponse(upstream.body))
+                    return okJson(upstream.body)
                 }
                 is UpstreamResult.HttpError -> {
-                    Log.w(TAG, "Award request rejected by upstream: ${upstream.statusCode} ${upstream.message}")
-                    ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+                    sessionOrigins.record(gameHash, live = false)
+                    return errorJson(503, "upstream unavailable")
                 }
-                is UpstreamResult.NetworkError -> {
+                is UpstreamResult.NetworkError ->
+                    Log.w(TAG, "Connection lost during $action, starting the session offline: ${upstream.message}")
+            }
+        }
+
+        sessionOrigins.record(gameHash, live = false)
+        return if (action == "startsession") handleOfflineStartSession(path, rawBody) else fakeOfflineSuccess(action)
+    }
+
+    private fun handleOnlinePing(method: String, path: String, rawBody: String, headers: Map<String, String>): ProxyResponse {
+        if (!isHardcoreRequest(path, rawBody) || isLiveSession(path, rawBody)) {
+            return handleOnlineRequest(method, path, rawBody, "ping", headers)
+        }
+        val casual = casualRequest(path, rawBody)
+        val upstream = forwardToRA(method, casual.path, casual.body, headers, verbatim = false)
+        return if (upstream != null) okJson(upstream) else errorJson(503, "upstream unavailable")
+    }
+
+    private fun handleAwardRequest(path: String, rawBody: String, headers: Map<String, String>): ProxyResponse {
+        if (!isHardcoreRequest(path, rawBody)) return submitCasualAward(path, rawBody, headers, verbatim = true)
+        if (isLiveSession(path, rawBody)) return submitHardcoreAward(path, rawBody, headers)
+
+        Log.i(TAG, "Hardcore award from a session that started offline, recording it as casual")
+        val casual = casualRequest(path, rawBody)
+        return submitCasualAward(casual.path, casual.body, headers, verbatim = false)
+    }
+
+    private fun submitCasualAward(path: String, rawBody: String, headers: Map<String, String>, verbatim: Boolean): ProxyResponse {
+        if (isOnline()) {
+            when (val upstream = forwardToRAResult("POST", path, rawBody, headers, verbatim)) {
+                is UpstreamResult.NetworkError ->
                     Log.w(TAG, "Award request will be queued due to upstream network failure: ${upstream.message}")
-                    queueOfflineAward(path, rawBody, headers)
-                }
+                else -> return awardResponse(upstream, path, rawBody, headers)
             }
         }
 
         return queueOfflineAward(path, rawBody, headers)
     }
 
-    private fun handleStartSessionRequest(path: String, rawBody: String): ProxyResponse {
+    // The 503 keeps the emulator retrying in hardcore. The casual copy makes sure the unlock is
+    // not lost if the emulator closes before the connection is back.
+    private fun submitHardcoreAward(path: String, rawBody: String, headers: Map<String, String>): ProxyResponse {
+        if (isOnline()) {
+            when (val upstream = forwardToRAResult("POST", path, rawBody, headers)) {
+                is UpstreamResult.NetworkError ->
+                    Log.w(TAG, "Hardcore award could not reach the server: ${upstream.message}")
+                else -> return awardResponse(upstream, path, rawBody, headers)
+            }
+        }
+
+        val casual = casualRequest(path, rawBody)
+        val queued = queueAward(casual.path, casual.body, headers)
+        if (queued is QueueAwardResult.Error) Log.e(TAG, "Casual copy could not be queued: ${queued.message}")
+        return errorJson(503, "offline")
+    }
+
+    private fun awardResponse(upstream: UpstreamResult, path: String, rawBody: String, headers: Map<String, String>): ProxyResponse =
+        when (upstream) {
+            is UpstreamResult.Success -> {
+                schedulePostAwardCacheRefresh(path, rawBody, headers)
+                ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+            }
+            is UpstreamResult.HttpError -> {
+                Log.w(TAG, "Award request rejected by upstream: ${upstream.statusCode} ${upstream.message}")
+                ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+            }
+            is UpstreamResult.NetworkError -> errorJson(503, "upstream unavailable")
+        }
+
+    // Leaderboards only exist in hardcore, so an entry is never queued as casual.
+    private fun handleLeaderboardEntry(path: String, rawBody: String, headers: Map<String, String>): ProxyResponse {
+        val live = isLiveSession(path, rawBody)
+        if (isOnline()) {
+            when (val upstream = forwardToRAResult("POST", path, rawBody, headers, verbatim = live)) {
+                is UpstreamResult.Success -> return ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+                is UpstreamResult.HttpError -> return ProxyResponse.Json(upstream.statusCode, upstream.message, upstream.body)
+                is UpstreamResult.NetworkError -> Log.w(TAG, "Leaderboard entry could not reach the server: ${upstream.message}")
+            }
+        }
+        return if (live) errorJson(503, "offline") else errorJson(403, "Leaderboards need a game started online")
+    }
+
+    private fun handleOfflineStartSession(path: String, rawBody: String): ProxyResponse {
         val gameId = extractParam("g", path, rawBody)?.toIntOrNull()
         val user = extractParam("u", path, rawBody)
         if (gameId == null || user.isNullOrEmpty()) {
@@ -410,7 +493,8 @@ class ProxyServer(
 
         return if (cached != null) {
             Log.i(TAG, "Served synthetic startsession for gameId=$gameId user=$user")
-            okJson(filterWarningAchievementForOnline("startsession", cached!!.responseBody))
+            val session = filterWarningAchievements("startsession", cached!!.responseBody)
+            okJson(if (isHardcoreRequest(path, rawBody)) withHardcoreUnlocks(session) else session)
         } else {
             Log.e(TAG, "Failed to synthesize startsession for gameId=$gameId user=$user")
             errorJson(503, "no cached response")
@@ -433,7 +517,7 @@ class ProxyServer(
 
     private fun handleOnlineRequest(method: String, path: String, rawBody: String, action: String?, headers: Map<String, String>): ProxyResponse {
         val upstream = forwardToRA(method, path, rawBody, headers)
-        val shouldCache = upstream != null && shouldCacheResponse(upstream)
+        val shouldCache = upstream != null && shouldCacheResponse(upstream) && !isHardcoreRequest(path, rawBody)
         if (shouldCache && action in CACHEABLE_ACTIONS) {
             val userAgent = headers["user-agent"] ?: ""
             val proxyBaseUrl = "http://${proxyHost()}:$port"
@@ -464,11 +548,11 @@ class ProxyServer(
                     }
                 }
             }
-            return okJson(filterWarningAchievementForOnline(action, rewrittenForEmulator))
+            return okJson(rewrittenForEmulator)
         }
         if (upstream != null) {
             Log.i(TAG, "Forwarded (not cached) action=$action")
-            return okJson(filterWarningAchievementForOnline(action, upstream))
+            return okJson(upstream)
         }
         return errorJson(503, "upstream unavailable")
     }
@@ -478,7 +562,7 @@ class ProxyServer(
             return errorJson(503, "offline")
         }
         var cached: CacheEntry? = null
-        val key = cacheKey(path, rawBody)
+        val key = offlineCacheKey(path, rawBody)
         val latch = CountDownLatch(1)
         scope.launch(Dispatchers.IO) {
             cached = db.cacheDao().get(key)
@@ -495,7 +579,7 @@ class ProxyServer(
             // correctly even if the port has changed since the response was first cached.
             val proxyBaseUrl = "http://${proxyHost()}:$port"
             val rewritten = rewriteImageUrls(action, cached!!.responseBody, proxyBaseUrl)
-            okJson(filterWarningAchievementForOnline(action, rewritten))
+            okJson(filterWarningAchievements(action, rewritten))
         } else {
             Log.e(TAG, if (lookupCompleted) "Cache MISS: $key" else "Cache MISS (lookup timed out): $key")
             if (action == "gameid") {
@@ -521,8 +605,14 @@ class ProxyServer(
         awaitDbOperation(latch, "startsession cache refresh gameId=$gameId user=$user")
     }
 
-    private fun forwardToRA(method: String, path: String, rawBody: String, headers: Map<String, String>): String? =
-        when (val result = forwardToRAResult(method, path, rawBody, headers)) {
+    private fun forwardToRA(
+        method: String,
+        path: String,
+        rawBody: String,
+        headers: Map<String, String>,
+        verbatim: Boolean = true
+    ): String? =
+        when (val result = forwardToRAResult(method, path, rawBody, headers, verbatim)) {
             is UpstreamResult.Success -> result.body
             is UpstreamResult.HttpError -> {
                 Log.w(TAG, "Upstream returned ${result.statusCode} for ${redactTokens(path)}")
@@ -534,7 +624,14 @@ class ProxyServer(
             }
         }
 
-    private fun forwardToRAResult(method: String, path: String, rawBody: String, headers: Map<String, String>): UpstreamResult {
+    /** Requests the emulator sends live go out [verbatim]. Anything the proxy changed carries its user agent tag. */
+    private fun forwardToRAResult(
+        method: String,
+        path: String,
+        rawBody: String,
+        headers: Map<String, String>,
+        verbatim: Boolean = true
+    ): UpstreamResult {
         return try {
             val action = extractAction(path, rawBody) ?: context.getString(R.string.request_action_unknown)
             val url = "$RA_HOST$path"
@@ -542,13 +639,13 @@ class ProxyServer(
 
             headers.forEach { (k, v) ->
                 if (k !in SKIP_HEADERS) {
-                    val headerValue = if (k == "user-agent") proxyUserAgent(v) else v
+                    val headerValue = if (k == "user-agent" && !verbatim) proxyUserAgent(v) else v
                     builder.header(k, headerValue)
                 }
             }
 
             val request = if (method == "POST") {
-                builder.post(rawBody.toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
+                builder.post(rawBody.toByteArray().toRequestBody(requestMediaType(headers))).build()
             } else {
                 builder.get().build()
             }
@@ -796,6 +893,9 @@ class ProxyServer(
         }
     }
 }
+
+private fun requestMediaType(headers: Map<String, String>): MediaType =
+    headers["content-type"]?.toMediaTypeOrNull() ?: "application/x-www-form-urlencoded".toMediaType()
 
 internal fun proxyIsHardcoreRequest(path: String, rawBody: String): Boolean =
     proxyExtractParam("h", path, rawBody) == "1"
@@ -1233,7 +1333,7 @@ internal fun filterWarningAchievementFromStartSessionResponse(responseBody: Stri
     }
 }
 
-internal fun filterWarningAchievementForOnline(action: String?, responseBody: String): String = when (action) {
+internal fun filterWarningAchievements(action: String?, responseBody: String): String = when (action) {
     "patch"           -> filterWarningAchievementFromPatchResponse(responseBody)
     "achievementsets" -> filterWarningAchievementFromAchievementSetsResponse(responseBody)
     "unlocks"         -> filterWarningAchievementFromUnlocksResponse(responseBody)

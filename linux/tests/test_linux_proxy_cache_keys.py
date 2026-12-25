@@ -8,6 +8,7 @@ from linux.raofflineproxy import proxy_service
 from linux.raofflineproxy import cache_keys
 from linux.raofflineproxy import image_cache
 from linux.raofflineproxy import storage
+from linux.raofflineproxy.hardcore_session import SessionOrigins
 
 
 class LinuxProxyCacheKeyTests(unittest.TestCase):
@@ -105,6 +106,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -162,6 +164,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -185,6 +188,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(cache_keys.game_id("disc3hash"), '{"Success":true,"GameID":2831}')
@@ -217,6 +221,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -237,6 +242,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -282,6 +288,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -323,6 +330,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.activity = proxy_service.GameActivityTracker()
             runtime.config_data = {}
@@ -357,6 +365,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 store.upsert_cache(
@@ -384,11 +393,12 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             original_schedule = proxy_service.ProxyRuntimeServer.schedule_post_award_refresh
             try:
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     self.assertEqual(method, "POST")
                     self.assertIn("r=awardachievement", raw_body)
                     return (
@@ -438,6 +448,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             original_cache_unlocks = proxy_service.cache_unlocks
@@ -507,6 +518,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             original_cache_unlocks = proxy_service.cache_unlocks
@@ -547,11 +559,12 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             try:
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     self.assertEqual(method, "POST")
                     self.assertIn("r=startsession", raw_body)
                     return (
@@ -592,6 +605,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             try:
@@ -600,7 +614,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
                     '{"Success":true,"UserUnlocks":[1,2,3,4,5,6,7]}',
                 )
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     self.assertEqual(method, "POST")
                     self.assertIn("r=startsession", raw_body)
                     return (
@@ -638,6 +652,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         badge_path.parent.mkdir(parents=True, exist_ok=True)
         badge_path.write_bytes(b"png")
         runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+        runtime.session_origins = SessionOrigins()
         try:
             response = runtime.process_proxy_request(
                 "GET",
@@ -659,6 +674,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             runtime.has_internet = False
@@ -666,7 +682,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
             def is_online(_self) -> bool:
                 return False
 
-            def forward_to_upstream_result(_self, method, path, raw_body, headers):
+            def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                 self.assertEqual(method, "POST")
                 self.assertIn("r=login2", raw_body)
                 return (
@@ -704,6 +720,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             runtime.has_internet = False
@@ -711,7 +728,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
             def is_online(_self) -> bool:
                 return False
 
-            def forward_to_upstream_result(_self, method, path, raw_body, headers):
+            def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                 self.assertEqual(method, "POST")
                 self.assertIn("r=login", raw_body)
                 return (
@@ -747,6 +764,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             runtime.has_internet = False
@@ -759,7 +777,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
                 def is_online(_self) -> bool:
                     return False
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     return (
                         "network_error",
                         503,
@@ -790,6 +808,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             runtime.has_internet = True
@@ -802,7 +821,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
                 def is_online(_self) -> bool:
                     return True
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     self.assertEqual(method, "POST")
                     self.assertIn("r=gameid", raw_body)
                     return (
@@ -836,6 +855,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.activity = proxy_service.GameActivityTracker()
             runtime.config_data = {}
@@ -877,7 +897,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
                     online_checks["count"] += 1
                     return online_checks["count"] == 1
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     action = proxy_service.extract_action(path, raw_body)
                     upstream_calls.append(action)
                     self.assertEqual(method, "POST")
@@ -957,6 +977,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             try:
                 runtime.refresh_unlocks_from_start_session(
@@ -978,6 +999,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = storage.Storage(database_path=Path(temp_dir) / "test.sqlite3")
             runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+            runtime.session_origins = SessionOrigins()
             runtime.storage = store
             runtime.config_data = {}
             runtime.has_internet = False
@@ -990,7 +1012,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
                 def is_online(_self) -> bool:
                     return False
 
-                def forward_to_upstream_result(_self, method, path, raw_body, headers):
+                def forward_to_upstream_result(_self, method, path, raw_body, headers, verbatim=True):
                     return (
                         "network_error",
                         503,
@@ -1019,6 +1041,7 @@ class LinuxProxyCacheKeyTests(unittest.TestCase):
 
     def test_offline_postactivity_returns_fake_success(self) -> None:
         runtime = object.__new__(proxy_service.ProxyRuntimeServer)
+        runtime.session_origins = SessionOrigins()
 
         def is_online(_self) -> bool:
             return False

@@ -104,7 +104,7 @@ class TestWirelessDebugging:
         start_with_adb_setup(wireless)
 
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
-        assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
         assert wireless.adb_backup() == retroarch_cfg(hardcore=True)
 
     def test_stop_restores_and_start_patches_through_the_helper(self, wireless):
@@ -125,7 +125,7 @@ class TestWirelessDebugging:
 
         wireless.wait_for_proxy_started()
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
-        assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
         assert "RAProxy/AdbSetup" not in wireless.device.logcat()
 
     def test_after_a_restart_stop_and_start_turn_wireless_debugging_on_by_themselves(self, wireless):
@@ -155,7 +155,7 @@ class TestWirelessDebugging:
 
         wait_for_adb_setup(wireless, app_turns_it_on=True)
         assert wireless.adb_cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
-        assert wireless.adb_cfg_value(HARDCORE_KEY) == "false"
+        assert wireless.adb_cfg_value(HARDCORE_KEY) == "true"
         assert wireless.helper_running()
         wait_until(
             lambda: not wireless.device.wireless_debugging_enabled(),

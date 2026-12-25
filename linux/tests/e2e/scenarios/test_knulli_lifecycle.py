@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from linux.tests.e2e.scenarios._hardcore_common import OnlineHardcoreChecks
 from linux.tests.e2e.scenarios._usage_stats_common import UsageStatsChecks
 
 USER = "testuser"
@@ -92,10 +93,17 @@ class TestProxyLifecycle:
         assert installed.cli.service_running()
 
         after = installed.container.read_file(installed.device.retroarch_cfg)
-        assert cfg_value(after, HARDCORE_KEY) == "false"
+        assert cfg_value(after, HARDCORE_KEY) == "true"
         assert cfg_value(after, CUSTOM_HOST_KEY) == "127.0.0.1:8080"
 
-    def test_start_proxy_disables_hardcore_in_batocera_conf(self, installed):
+    def test_online_start_keeps_hardcore_in_batocera_conf(self, installed):
+        installed.cli.run("start-proxy", check=True)
+        conf = installed.container.read_file(installed.device.batocera_conf)
+        assert conf_value(conf, "global.retroachievements.hardcore") == "1"
+        assert conf_value(conf, "global.retroarch.cheevos_hardcore_mode_enable") == "true"
+
+    def test_offline_start_disables_hardcore_in_batocera_conf(self, installed):
+        installed.go_offline()
         installed.cli.run("start-proxy", check=True)
         conf = installed.container.read_file(installed.device.batocera_conf)
         assert conf_value(conf, "global.retroachievements.hardcore") == "0"
@@ -227,20 +235,8 @@ class TestCaching:
         assert payload["GameID"] == 0
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
-        installed.cli.run("start-proxy", check=True)
-        installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        installed.ra.clear_journal()
-
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-
-        assert all(
-            entry.get("params", {}).get("h") != "1" for entry in installed.ra.journal()
-        )
-        assert installed.ra.violations() == []
+class TestOnlineHardcore(OnlineHardcoreChecks):
+    pass
 
 
 class TestOfflineAwardCycle:

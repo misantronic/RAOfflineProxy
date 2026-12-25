@@ -10,6 +10,7 @@ data class ConfigPatchResult(
     val needsSafGrant: Boolean = false,
     val invalidSafGrant: Boolean = false,
     val copyBackPath: String? = null,
+    /** Hardcore was on and this patch turned it off, so the revert has to turn it back on. */
     val hardcoreWasEnabled: Boolean = false,
     val credentials: ImportedCredentials? = null,
     val skippedNotInstalled: Boolean = false
@@ -27,7 +28,7 @@ fun patchConfigCfg(
     context: Context,
     emulator: Emulator,
     treeUri: Uri?,
-    credentials: LoginCredentials? = null
+    credentials: LoginCredentials?
 ): ConfigPatchResult = requireConfigOverride(emulator).patch(context, treeUri, credentials)
 
 fun revertConfigCfg(

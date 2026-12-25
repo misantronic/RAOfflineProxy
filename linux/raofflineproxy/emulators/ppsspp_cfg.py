@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import platforms
-from ..config import proxy_value
+from ..config import is_casual_forced, proxy_value
+from .hardcore_setting import hardcore_updates, merged_previous
 from ..utils import detect_emulator_path, write_emulator_config
 
 ACHIEVEMENTS_SECTION = "[Achievements]"
@@ -34,7 +35,7 @@ def is_ppsspp_patched(config_data: dict) -> bool:
     return _extract_achievements_value(content, HOST_KEY) == proxy_value(config_data)
 
 
-def patch_ppsspp_ini(config_data: dict) -> dict:
+def patch_ppsspp_ini(config_data: dict, saved: dict | None = None) -> dict:
     ini_path = detect_ppsspp_ini(config_data)
     if ini_path is None:
         return {"exists": False, "changed": False, "path": None, "previous": {}}
@@ -44,17 +45,18 @@ def patch_ppsspp_ini(config_data: dict) -> dict:
         return {"exists": False, "changed": False, "path": str(target), "previous": {}}
 
     original = target.read_text(encoding="utf-8", errors="replace")
-    previous = {
-        HOST_KEY: _extract_achievements_value(original, HOST_KEY),
-        CHALLENGE_MODE_KEY: _extract_achievements_value(original, CHALLENGE_MODE_KEY),
-    }
-    transformed = build_patched_ppsspp_ini(original, config_data)
+    captured_keys = [HOST_KEY]
+    if is_casual_forced(config_data):
+        captured_keys.append(CHALLENGE_MODE_KEY)
+    previous = {key: _extract_achievements_value(original, key) for key in captured_keys}
+    already_patched = previous[HOST_KEY] == proxy_value(config_data)
+    transformed = build_patched_ppsspp_ini(
+        original,
+        config_data,
+        _hardcore_values(config_data, already_patched, saved),
+    )
     if transformed != original:
         write_emulator_config(target, transformed)
-
-    already_patched = transformed == original and previous[HOST_KEY] == proxy_value(
-        config_data
-    )
 
     return {
         "exists": True,
@@ -65,14 +67,20 @@ def patch_ppsspp_ini(config_data: dict) -> dict:
     }
 
 
+def _hardcore_values(config_data: dict, already_patched: bool, saved: dict | None) -> dict[str, str]:
+    updates = hardcore_updates({CHALLENGE_MODE_KEY: "False"}, config_data, already_patched, saved)
+    return {key: value or "False" for key, value in updates.items()}
+
+
 def store_ppsspp_previous(patch_state: dict, ppsspp: dict) -> None:
     """Record the pre-patch ini values without poisoning them on re-patch.
 
     Re-running the patch while the ini is already patched would otherwise
     capture the proxy's own values as "previous"; keep the first-captured set.
     """
-    if not (ppsspp.get("already_patched") and "ppsspp_previous" in patch_state):
-        patch_state["ppsspp_previous"] = ppsspp.get("previous", {})
+    patch_state["ppsspp_previous"] = merged_previous(
+        patch_state.get("ppsspp_previous"), ppsspp, (CHALLENGE_MODE_KEY,)
+    )
     patch_state["ppsspp_ini_path"] = ppsspp.get("path")
 
 
@@ -95,12 +103,14 @@ def revert_ppsspp_ini(config_data: dict, previous: dict | None = None) -> dict:
     return {"exists": True, "changed": transformed != current, "path": str(target)}
 
 
-def build_patched_ppsspp_ini(content: str, config_data: dict) -> str:
+def build_patched_ppsspp_ini(
+    content: str, config_data: dict, hardcore: dict[str, str] | None = None
+) -> str:
     return _update_achievements_section(
         content,
         {
             HOST_KEY: proxy_value(config_data),
-            CHALLENGE_MODE_KEY: "False",
+            **({CHALLENGE_MODE_KEY: "False"} if hardcore is None else hardcore),
         },
     )
 
@@ -119,13 +129,10 @@ def _sanitize_previous(config_data: dict, previous: dict) -> dict:
 
 
 def build_reverted_ppsspp_ini(content: str, previous: dict) -> str:
-    return _update_achievements_section(
-        content,
-        {
-            HOST_KEY: previous.get(HOST_KEY) or "",
-            CHALLENGE_MODE_KEY: previous.get(CHALLENGE_MODE_KEY) or "False",
-        },
-    )
+    updates = {HOST_KEY: previous.get(HOST_KEY) or ""}
+    if CHALLENGE_MODE_KEY in previous:
+        updates[CHALLENGE_MODE_KEY] = previous[CHALLENGE_MODE_KEY] or "False"
+    return _update_achievements_section(content, updates)
 
 
 def _update_achievements_section(content: str, updates: dict[str, str]) -> str:

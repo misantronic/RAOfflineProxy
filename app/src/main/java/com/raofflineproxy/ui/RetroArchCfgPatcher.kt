@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.raofflineproxy.proxyValue
 import com.raofflineproxy.R
+import com.raofflineproxy.service.CasualStart
 import java.io.File
 
 private const val TAG = "RAProxy/RetroArchCfg"
@@ -60,14 +61,15 @@ private val REVERT_STRINGS = CfgStrings(
 )
 
 fun patchRetroArchCfg(context: Context, treeUri: Uri?): ConfigPatchResult {
-    Log.i(TAG, "patch: starting treeUri=$treeUri proxy=${proxyValue(context)}")
-    val transform: (String) -> String = { buildPatchedContent(it, proxyValue(context)) }
+    val forceCasual = CasualStart.isForced
+    Log.i(TAG, "patch: starting treeUri=$treeUri proxy=${proxyValue(context)} forceCasual=$forceCasual")
+    val transform: (String) -> String = { buildPatchedContent(it, proxyValue(context), forceCasual) }
     return applyCfgTransform(
         context,
         treeUri,
         transform,
         PATCH_STRINGS,
-        detectHardcore = true,
+        detectHardcore = forceCasual,
         ensureBackup = true,
         extractCredentials = true
     )
@@ -295,7 +297,7 @@ private fun extractRetroArchCfgValue(content: String, key: String): String? =
         ?.get(1)
         ?.trim()
 
-fun buildPatchedContent(content: String, proxyAddress: String): String {
+fun buildPatchedContent(content: String, proxyAddress: String, forceCasual: Boolean): String {
     val hostRegex = Regex("""^(\s*cheevos_custom_host\s*=\s*).*$""", RegexOption.MULTILINE)
     val hardcoreRegex = Regex("""^(\s*cheevos_hardcore_mode_enable\s*=\s*).*$""", RegexOption.MULTILINE)
 
@@ -304,6 +306,7 @@ fun buildPatchedContent(content: String, proxyAddress: String): String {
     } else {
         content.trimEnd() + "\ncheevos_custom_host = \"$proxyAddress\"\n"
     }
+    if (!forceCasual) return withHost
 
     return if (hardcoreRegex.containsMatchIn(withHost)) {
         hardcoreRegex.replace(withHost) { mr -> "${mr.groupValues[1]}\"false\"" }

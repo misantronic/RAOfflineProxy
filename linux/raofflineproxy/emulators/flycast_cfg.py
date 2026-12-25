@@ -23,8 +23,8 @@ def detect_flycast_cfg(config_data: dict) -> str | None:
     )
 
 
-def patch_flycast_cfg(config_data: dict) -> dict:
-    return achievements_ini.patch(FLYCAST, detect_flycast_cfg(config_data), config_data)
+def patch_flycast_cfg(config_data: dict, saved: dict | None = None) -> dict:
+    return achievements_ini.patch(FLYCAST, detect_flycast_cfg(config_data), config_data, saved)
 
 
 def store_flycast_previous(patch_state: dict, flycast: dict) -> None:

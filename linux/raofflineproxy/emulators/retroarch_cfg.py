@@ -7,7 +7,7 @@ from typing import Optional
 
 from .. import config, platforms
 from ..batocera_conf import detect_batocera_conf
-from ..config import proxy_value
+from ..config import is_casual_forced, proxy_value
 from ..state import clear_patch_state, load_patch_state, save_patch_state
 from ..utils import write_emulator_config
 
@@ -49,7 +49,9 @@ def cheevos_append_cfg_path(cfg_path: str | None) -> Path | None:
     return target.with_name("retroarch.cheevos.cfg")
 
 
-def patch_cheevos_append_cfg(cfg_path: str | None, config_data: dict) -> dict | None:
+def patch_cheevos_append_cfg(
+    cfg_path: str | None, config_data: dict, saved: dict | None = None
+) -> dict | None:
     target = cheevos_append_cfg_path(cfg_path)
     if target is None or not target.exists():
         return None
@@ -58,13 +60,22 @@ def patch_cheevos_append_cfg(cfg_path: str | None, config_data: dict) -> dict | 
     proxy_address = proxy_value(config_data)
     previous_host = _extract_config_value(original, HOST_KEY)
     previous_enable = _extract_config_value(original, ENABLE_KEY)
-    hardcore_was_enabled = detect_hardcore_enabled(original)
-    transformed = build_patched_content(original, proxy_address)
+    if (
+        not saved
+        or saved.get("cfg_path") != str(target)
+        or not is_patched_content(original, proxy_address)
+    ):
+        saved = {}
+    hardcore, hardcore_was_enabled = _hardcore_change(original, saved, is_casual_forced(config_data))
+    transformed = build_patched_content(original, proxy_address, hardcore)
 
     if transformed != original:
         write_emulator_config(target, transformed)
 
-    if _is_proxy_host(previous_host, config_data):
+    if saved:
+        previous_host = saved.get("previous_host")
+        previous_enable = saved.get("previous_enable")
+    elif _is_proxy_host(previous_host, config_data):
         previous_host = ""
 
     return {
@@ -272,11 +283,24 @@ def is_retroarch_patched(cfg_path: str, config_data: dict) -> bool:
     return is_patched_content(content, proxy_value(config_data))
 
 
-def build_patched_content(content: str, proxy_address: str) -> str:
+def _hardcore_change(original: str, saved: dict, force_casual: bool) -> tuple[str | None, bool]:
+    """The value to write (None leaves the player's setting alone), and whether
+    hardcore was on before the proxy switched it off."""
+    was_enabled = bool(saved.get("hardcore_was_enabled", False))
+    if force_casual:
+        return "false", was_enabled or detect_hardcore_enabled(original)
+    return ("true" if was_enabled else None), False
+
+
+def build_patched_content(
+    content: str, proxy_address: str, hardcore: str | None = "false"
+) -> str:
     sanitized = _remove_orphan_boolean_lines(content)
     with_host = _upsert_config_value(sanitized, HOST_KEY, proxy_address)
     with_enable = _upsert_config_value(with_host, ENABLE_KEY, "true")
-    return _upsert_config_value(with_enable, HARDCORE_KEY, "false")
+    if hardcore is None:
+        return with_enable
+    return _upsert_config_value(with_enable, HARDCORE_KEY, hardcore)
 
 
 def _ensure_cheevos_token(content: str, config_data: dict) -> str:
@@ -372,22 +396,19 @@ def patch_secondary_retroarch_cfgs(
         original = target.read_text(encoding="utf-8", errors="replace")
         previous_host = _extract_config_value(original, HOST_KEY)
         previous_enable = _extract_config_value(original, ENABLE_KEY)
-        hardcore_was_enabled = detect_hardcore_enabled(original)
-        transformed = build_patched_content(original, proxy_address)
-        already_patched = transformed == original and is_patched_content(
-            original, proxy_address
-        )
+        already_patched = is_patched_content(original, proxy_address)
+        saved = previously_saved.get(str(target), {}) if already_patched else {}
+        hardcore, hardcore_was_enabled = _hardcore_change(original, saved, is_casual_forced(config_data))
+        transformed = build_patched_content(original, proxy_address, hardcore)
 
         if transformed != original:
             write_emulator_config(target, transformed)
 
         # Re-patching an already-patched cfg would otherwise capture the proxy's
         # own host as "previous" and revert to it. Keep the first-captured set.
-        saved = previously_saved.get(str(target))
-        if already_patched and saved is not None:
+        if saved:
             previous_host = saved.get("previous_host")
             previous_enable = saved.get("previous_enable")
-            hardcore_was_enabled = bool(saved.get("hardcore_was_enabled", False))
 
         entries.append(
             {
@@ -491,8 +512,14 @@ def patch_retroarch_cfg(cfg_path: str, config_data: dict) -> dict:
     proxy_address = proxy_value(config_data)
     previous_host = _extract_config_value(original, HOST_KEY)
     previous_enable = _extract_config_value(original, ENABLE_KEY)
-    hardcore_was_enabled = detect_hardcore_enabled(original)
-    transformed = build_patched_content(original, proxy_address)
+    saved = (
+        existing_patch_state
+        if is_patched_content(original, proxy_address)
+        and existing_patch_state.get("cfg_path") == str(target)
+        else {}
+    )
+    hardcore, hardcore_was_enabled = _hardcore_change(original, saved, is_casual_forced(config_data))
+    transformed = build_patched_content(original, proxy_address, hardcore)
     transformed = _ensure_cheevos_token(transformed, config_data)
     was_already_patched = transformed == original and is_patched_content(
         original, proxy_address
@@ -501,27 +528,21 @@ def patch_retroarch_cfg(cfg_path: str, config_data: dict) -> dict:
     if transformed != original:
         write_emulator_config(target, transformed)
 
-    cheevos_append_state = patch_cheevos_append_cfg(str(target), config_data)
+    # Only the saved state knows what the appendconfig looked like before the
+    # first patch. muOS can also create that file after the patch ran.
+    cheevos_append_state = patch_cheevos_append_cfg(
+        str(target), config_data, existing_patch_state.get("cheevos_append_cfg")
+    )
 
-    if was_already_patched and existing_patch_state.get("cfg_path") == str(target):
-        saved_previous_host = existing_patch_state.get("previous_host")
-        saved_proxy_host = existing_patch_state.get("proxy_host")
+    if saved:
+        saved_previous_host = saved.get("previous_host")
+        saved_proxy_host = saved.get("proxy_host")
         previous_host = (
             ""
             if saved_previous_host == saved_proxy_host == proxy_address
             else saved_previous_host
         )
-        previous_enable = existing_patch_state.get("previous_enable")
-        hardcore_was_enabled = bool(
-            existing_patch_state.get("hardcore_was_enabled", hardcore_was_enabled)
-        )
-        # Only the saved state knows what the appendconfig looked like before the
-        # first patch. Keep the fresh one when nothing was saved for that file,
-        # which is the case when muOS created it after the patch ran.
-        saved_append_state = existing_patch_state.get("cheevos_append_cfg")
-        append_path = str(cheevos_append_cfg_path(str(target)))
-        if saved_append_state and saved_append_state.get("cfg_path") == append_path:
-            cheevos_append_state = saved_append_state
+        previous_enable = saved.get("previous_enable")
 
     save_patch_state(
         {
@@ -649,7 +670,9 @@ def enforce_patched_cfg(cfg_path: str, config_data: dict) -> bool:
         return False
 
     current = target.read_text(encoding="utf-8", errors="replace")
-    transformed = build_patched_content(current, proxy_value(config_data))
+    transformed = build_patched_content(
+        current, proxy_value(config_data), "false" if is_casual_forced(config_data) else None
+    )
     if transformed == current:
         return False
 

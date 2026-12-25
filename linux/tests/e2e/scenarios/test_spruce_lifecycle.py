@@ -5,6 +5,7 @@ import json
 import pytest
 
 from linux.tests.e2e.scenarios._miyoo_common import MiyooLifecycle
+from linux.tests.e2e.scenarios._hardcore_common import OnlineHardcoreChecks
 from linux.tests.e2e.scenarios._usage_stats_common import UsageStatsChecks
 
 SPRUCE_VERSION_FILE = "/mnt/SDCARD/spruce/spruce"
@@ -137,6 +138,10 @@ class TestSpruceSpecific:
         assert patched != original
         assert "autostart-launch.sh" in patched
         assert patched.startswith("#!")
+
+
+class TestOnlineHardcore(OnlineHardcoreChecks):
+    pass
 
 
 class TestUsageStats(UsageStatsChecks):

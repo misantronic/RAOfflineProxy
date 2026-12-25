@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 
 from . import platforms
-from .config import proxy_value
+from .config import is_casual_forced, proxy_value
+from .emulators.hardcore_setting import hardcore_updates, merged_previous
 
 RETROACHIEVEMENTS_KEY = "global.retroachievements"
 RETROACHIEVEMENTS_HARDCORE_KEY = "global.retroachievements.hardcore"
@@ -14,8 +15,11 @@ CHEEVOS_HARDCORE_KEY = "global.retroarch.cheevos_hardcore_mode_enable"
 OBSOLETE_KEYS = [
     "global.cheevos_enable",
     RETROARCH_CHEEVOS_ENABLE_KEY,
-    CHEEVOS_HARDCORE_KEY,
 ]
+CASUAL_VALUES = {
+    RETROACHIEVEMENTS_HARDCORE_KEY: "0",
+    CHEEVOS_HARDCORE_KEY: '"false"',
+}
 
 
 def detect_batocera_conf(config_data: dict) -> str | None:
@@ -30,7 +34,7 @@ def detect_batocera_conf(config_data: dict) -> str | None:
     return platforms.current().batocera_conf(config_data)
 
 
-def patch_batocera_conf(config_data: dict) -> dict:
+def patch_batocera_conf(config_data: dict, saved: dict | None = None) -> dict:
     conf_path = detect_batocera_conf(config_data)
     if conf_path is None:
         return {"exists": False, "changed": False, "path": None, "previous": {}}
@@ -42,22 +46,21 @@ def patch_batocera_conf(config_data: dict) -> dict:
     original = target.read_text(encoding="utf-8", errors="replace")
     previous = {
         RETROACHIEVEMENTS_KEY: _extract_value(original, RETROACHIEVEMENTS_KEY),
-        RETROACHIEVEMENTS_HARDCORE_KEY: _extract_value(
-            original, RETROACHIEVEMENTS_HARDCORE_KEY
-        ),
         RETROARCH_CHEEVOS_ENABLE_KEY: _extract_value(
             original, RETROARCH_CHEEVOS_ENABLE_KEY
         ),
         CHEEVOS_CUSTOM_HOST_KEY: _extract_value(original, CHEEVOS_CUSTOM_HOST_KEY),
-        CHEEVOS_HARDCORE_KEY: _extract_value(original, CHEEVOS_HARDCORE_KEY),
     }
-    transformed = build_patched_batocera_conf(original, config_data)
+    if is_casual_forced(config_data):
+        previous.update({key: _extract_value(original, key) for key in CASUAL_VALUES})
+    already_patched = previous[CHEEVOS_CUSTOM_HOST_KEY] == f'"{proxy_value(config_data)}"'
+    transformed = build_patched_batocera_conf(
+        original,
+        config_data,
+        hardcore_updates(CASUAL_VALUES, config_data, already_patched, saved),
+    )
     if transformed != original:
         target.write_text(transformed, encoding="utf-8")
-
-    already_patched = transformed == original and previous[
-        CHEEVOS_CUSTOM_HOST_KEY
-    ] == f'"{proxy_value(config_data)}"'
 
     return {
         "exists": True,
@@ -74,8 +77,9 @@ def store_batocera_previous(patch_state: dict, batocera: dict) -> None:
     Re-running the patch while the conf is already patched would otherwise
     capture the proxy's own values as "previous"; keep the first-captured set.
     """
-    if not (batocera.get("already_patched") and "batocera_previous" in patch_state):
-        patch_state["batocera_previous"] = batocera.get("previous", {})
+    patch_state["batocera_previous"] = merged_previous(
+        patch_state.get("batocera_previous"), batocera, CASUAL_VALUES
+    )
     patch_state["batocera_conf_path"] = batocera.get("path")
 
 
@@ -116,18 +120,24 @@ def enforce_batocera_conf(config_data: dict) -> bool:
     return True
 
 
-def build_patched_batocera_conf(content: str, config_data: dict) -> str:
+def build_patched_batocera_conf(
+    content: str, config_data: dict, hardcore: dict[str, str | None] | None = None
+) -> str:
     updated = content
     for key in OBSOLETE_KEYS:
         updated = _restore_value(updated, key, None)
 
     updated = _upsert_value(updated, RETROACHIEVEMENTS_KEY, "1")
-    updated = _upsert_value(updated, RETROACHIEVEMENTS_HARDCORE_KEY, "0")
     updated = _upsert_value(updated, RETROARCH_CHEEVOS_ENABLE_KEY, '"true"')
     updated = _upsert_value(
         updated, CHEEVOS_CUSTOM_HOST_KEY, f'"{proxy_value(config_data)}"'
     )
-    return _upsert_value(updated, CHEEVOS_HARDCORE_KEY, '"false"')
+    for key, value in (CASUAL_VALUES if hardcore is None else hardcore).items():
+        if value is None:
+            updated = _restore_value(updated, key, None)
+        else:
+            updated = _upsert_value(updated, key, value)
+    return updated
 
 
 def _sanitize_previous(config_data: dict, previous: dict) -> dict:
@@ -150,20 +160,15 @@ def build_reverted_batocera_conf(content: str, previous: dict) -> str:
     reverted = content
     reverted = _restore_value(
         reverted,
-        RETROACHIEVEMENTS_HARDCORE_KEY,
-        previous.get(RETROACHIEVEMENTS_HARDCORE_KEY),
-    )
-    reverted = _restore_value(
-        reverted,
         RETROARCH_CHEEVOS_ENABLE_KEY,
         previous.get(RETROARCH_CHEEVOS_ENABLE_KEY),
     )
     reverted = _restore_value(
         reverted, CHEEVOS_CUSTOM_HOST_KEY, previous.get(CHEEVOS_CUSTOM_HOST_KEY)
     )
-    reverted = _restore_value(
-        reverted, CHEEVOS_HARDCORE_KEY, previous.get(CHEEVOS_HARDCORE_KEY)
-    )
+    for key in CASUAL_VALUES:
+        if key in previous:
+            reverted = _restore_value(reverted, key, previous[key])
     return reverted
 
 

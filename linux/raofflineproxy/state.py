@@ -35,6 +35,14 @@ def save_patch_state(data: dict) -> Path:
     return STATE_FILE
 
 
+def carry_previous_values(saved: dict, patch_state: dict) -> None:
+    """patch_retroarch_cfg() rewrites the whole file and drops every key it does
+    not own, so the other emulators' pre-patch values have to be put back."""
+    for key, value in saved.items():
+        if key.endswith("_previous"):
+            patch_state.setdefault(key, value)
+
+
 def clear_patch_state() -> None:
     if STATE_FILE.exists():
         STATE_FILE.unlink()

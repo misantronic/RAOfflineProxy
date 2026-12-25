@@ -82,8 +82,8 @@ class AdbConfigPatcherTest {
 
     private fun config(emulator: Emulator, pkg: String) = AdbFileTarget.config(requireNotNull(AdbConfigFile.of(emulator)), pkg)
 
-    private fun patch(device: FakeDevice, emulator: Emulator, preferred: List<String>, previous: AdbPatchState? = null) =
-        AdbConfigPatcher(device).patch(emulator, preferred, proxy, null, previous)
+    private fun patch(device: FakeDevice, emulator: Emulator, preferred: List<String>, previous: AdbPatchState? = null, forceCasual: Boolean = true) =
+        AdbConfigPatcher(device, forceCasual).patch(emulator, preferred, proxy, null, previous)
 
     @Test
     fun patchWritesHostDisablesHardcoreAndKeepsBackup() {
@@ -282,6 +282,21 @@ class AdbConfigPatcherTest {
         assertEquals(gameHardcore, device.text("$dir/GALE01.ini"))
         assertFalse(isDolphinPatchedContent(device.text(target.path), proxy))
         assertTrue(device.text(target.path).contains("HardcoreEnabled = True"))
+    }
+
+    @Test
+    fun patchLeavesHardcoreAloneWhenStartedOnline() {
+        val pkg = "org.dolphinemu.dolphinemu"
+        val target = config(Emulator.Dolphin, pkg)
+        val game = AdbFileTarget.dolphinGameSettings(pkg, "GALE01.ini")
+        val device = FakeDevice(mutableMapOf(target.path to dolphinIni.toByteArray(), game.path to gameHardcore.toByteArray()))
+        val result = patch(device, Emulator.Dolphin, listOf(pkg), forceCasual = false)
+
+        assertTrue(result.success)
+        assertFalse(result.hardcoreWasEnabled)
+        assertTrue(device.text(target.path).contains("HostUrl = $proxy"))
+        assertTrue(device.text(target.path).contains("HardcoreEnabled = True"))
+        assertEquals(gameHardcore, device.text(game.path))
     }
 
     @Test

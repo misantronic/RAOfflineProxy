@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..config import proxy_value
+from ..config import is_casual_forced, proxy_value
+from .hardcore_setting import hardcore_updates, merged_previous
 from .dolphin_cfg import extract_achievements_value, update_achievements_section
 from ..utils import write_emulator_config
 
@@ -21,7 +22,12 @@ class HostSetting:
     path_state_key: str
 
 
-def patch(setting: HostSetting, ini_path: str | None, config_data: dict) -> dict:
+def patch(
+    setting: HostSetting,
+    ini_path: str | None,
+    config_data: dict,
+    saved: dict | None = None,
+) -> dict:
     if ini_path is None:
         return {"exists": False, "changed": False, "path": None, "previous": {}}
 
@@ -30,13 +36,21 @@ def patch(setting: HostSetting, ini_path: str | None, config_data: dict) -> dict
         return {"exists": False, "changed": False, "path": str(target), "previous": {}}
 
     original = target.read_text(encoding="utf-8", errors="replace")
+    captured_keys = [setting.host_key]
+    if is_casual_forced(config_data):
+        captured_keys.append(setting.hardcore_key)
     previous = {
-        key: extract_achievements_value(original, key, setting.section)
-        for key in (setting.host_key, setting.hardcore_key)
+        key: extract_achievements_value(original, key, setting.section) for key in captured_keys
     }
+    already_patched = previous[setting.host_key] == proxy_value(config_data)
     transformed = update_achievements_section(
         original,
-        {setting.host_key: proxy_value(config_data), setting.hardcore_key: setting.hardcore_off},
+        {
+            setting.host_key: proxy_value(config_data),
+            **hardcore_updates(
+                {setting.hardcore_key: setting.hardcore_off}, config_data, already_patched, saved
+            ),
+        },
         setting.section,
     )
     if transformed != original:
@@ -45,16 +59,16 @@ def patch(setting: HostSetting, ini_path: str | None, config_data: dict) -> dict
     return {
         "exists": True,
         "changed": transformed != original,
-        "already_patched": previous[setting.host_key] == proxy_value(config_data),
+        "already_patched": already_patched,
         "path": str(target),
         "previous": previous,
     }
 
 
 def store_previous(setting: HostSetting, patch_state: dict, result: dict) -> None:
-    """A re-patch would capture the proxy's own values, so the first capture is kept."""
-    if not (result.get("already_patched") and setting.previous_state_key in patch_state):
-        patch_state[setting.previous_state_key] = result.get("previous", {})
+    patch_state[setting.previous_state_key] = merged_previous(
+        patch_state.get(setting.previous_state_key), result, (setting.hardcore_key,)
+    )
     patch_state[setting.path_state_key] = result.get("path")
 
 
@@ -74,7 +88,11 @@ def revert(
         restored[setting.host_key] = None
     transformed = update_achievements_section(
         current,
-        {key: restored.get(key) for key in (setting.host_key, setting.hardcore_key)},
+        {
+            key: restored.get(key)
+            for key in (setting.host_key, setting.hardcore_key)
+            if key == setting.host_key or key in restored
+        },
         setting.section,
     )
     if transformed != current:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from linux.tests.e2e.scenarios._hardcore_common import OnlineHardcoreChecks
 from linux.tests.e2e.scenarios._usage_stats_common import UsageStatsChecks
 
 USER = "testuser"
@@ -138,7 +139,19 @@ class TestInstall:
 
 
 class TestMultiEmulatorPatching:
-    def test_start_proxy_patches_every_supported_emulator(self, installed):
+    def test_online_start_keeps_hardcore_in_every_emulator(self, installed):
+        installed.cli.run("start-proxy", check=True)
+        device, container = installed.device, installed.container
+
+        assert cfg_value(container.read_file(device.retroarch_cfg), RA_HARDCORE_KEY) == "true"
+        system = container.read_file(device.batocera_conf)
+        assert cfg_value(system, SYS_HARDCORE_KEY) == "1"
+        assert cfg_value(system, SYS_RA_HARDCORE_KEY) == "true"
+        assert ini_value(container.read_file(device.ppsspp_ini), PPSSPP_HARDCORE_KEY) == "True"
+        assert ini_value(container.read_file(device.dolphin_ini), DOLPHIN_HARDCORE_KEY) == "True"
+
+    def test_offline_start_patches_every_supported_emulator(self, installed):
+        installed.go_offline()
         installed.cli.run("start-proxy", check=True)
         assert installed.cli.service_running()
         device, container = installed.device, installed.container
@@ -274,19 +287,8 @@ class TestCaching:
         assert installed.cli.cached_game_count() == 1
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
-        installed.cli.run("start-proxy", check=True)
-        installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        installed.ra.clear_journal()
-
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-        assert all(
-            entry.get("params", {}).get("h") != "1" for entry in installed.ra.journal()
-        )
-        assert installed.ra.violations() == []
+class TestOnlineHardcore(OnlineHardcoreChecks):
+    pass
 
 
 class TestOfflineAwardCycle:

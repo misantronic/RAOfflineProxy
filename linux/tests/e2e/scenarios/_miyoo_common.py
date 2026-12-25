@@ -79,7 +79,7 @@ class MiyooLifecycle:
         assert installed.cli.service_running()
 
         cfg = installed.container.read_file(installed.device.retroarch_cfg)
-        assert cfg_value(cfg, HARDCORE_KEY) == "false"
+        assert cfg_value(cfg, HARDCORE_KEY) == "true"
         assert cfg_value(cfg, CUSTOM_HOST_KEY) == installed.device.proxy_value
 
     def test_stop_proxy_reverts_and_restores_hardcore(self, installed):
@@ -166,19 +166,6 @@ class MiyooLifecycle:
         assert responses["gameid"]["GameID"] == MSLUG_GAME_ID
         assert len(responses["patch"]["PatchData"]["Achievements"]) == 3
         assert installed.cli.cached_game_count() == 1
-
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
-        installed.cli.run("start-proxy", check=True)
-        installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        installed.ra.clear_journal()
-
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-        assert all(
-            entry.get("params", {}).get("h") != "1" for entry in installed.ra.journal()
-        )
-        assert installed.ra.violations() == []
 
     def test_offline_award_queues_and_flushes_when_back_online(self, installed):
         installed.cli.run("start-proxy", check=True)

@@ -7,6 +7,7 @@ import com.raofflineproxy.R
 import com.raofflineproxy.data.AppDatabase
 import com.raofflineproxy.proxy.loadLoginCredentials
 import com.raofflineproxy.proxyValue
+import com.raofflineproxy.service.CasualStart
 import com.raofflineproxy.ui.Emulator
 import com.raofflineproxy.ui.resolveInstalledPackage
 import kotlinx.coroutines.runBlocking
@@ -25,6 +26,7 @@ internal class AdbPatchRunner(private val context: Context, private val shell: R
 
     private fun patch(emulators: List<Emulator>): AdbSetupStatus.Finished {
         val proxy = proxyValue(context)
+        CasualStart.decide(context)
         val patcher = AdbConfigPatcher(shell)
         val credentials = if (Emulator.Dolphin in emulators) {
             runBlocking { loadLoginCredentials(AppDatabase.getInstance(context)) }

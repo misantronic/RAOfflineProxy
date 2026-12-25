@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 
 from .. import platforms
-from ..config import proxy_value
+from ..config import is_casual_forced, proxy_value
+from .hardcore_setting import hardcore_updates, merged_previous
 from ..utils import detect_emulator_path, write_emulator_config
 
 ACHIEVEMENTS_SECTION = "[Achievements]"
@@ -37,7 +38,7 @@ def detect_dolphin_ini(config_data: dict) -> str | None:
     return str(Path(config_dir) / "RetroAchievements.ini")
 
 
-def patch_dolphin_ini(config_data: dict) -> dict:
+def patch_dolphin_ini(config_data: dict, saved: dict | None = None) -> dict:
     ini_path = detect_dolphin_ini(config_data)
     if ini_path is None:
         return {"exists": False, "changed": False, "path": None, "previous": {}}
@@ -47,17 +48,18 @@ def patch_dolphin_ini(config_data: dict) -> dict:
         return {"exists": False, "changed": False, "path": str(target), "previous": {}}
 
     original = target.read_text(encoding="utf-8", errors="replace")
-    previous = {
-        HOST_KEY: extract_achievements_value(original, HOST_KEY),
-        HARDCORE_KEY: extract_achievements_value(original, HARDCORE_KEY),
-    }
-    transformed = build_patched_dolphin_ini(original, config_data)
+    captured_keys = [HOST_KEY]
+    if is_casual_forced(config_data):
+        captured_keys.append(HARDCORE_KEY)
+    previous = {key: extract_achievements_value(original, key) for key in captured_keys}
+    already_patched = previous[HOST_KEY] == proxy_value(config_data)
+    transformed = build_patched_dolphin_ini(
+        original,
+        config_data,
+        hardcore_updates({HARDCORE_KEY: "False"}, config_data, already_patched, saved),
+    )
     if transformed != original:
         write_emulator_config(target, transformed)
-
-    already_patched = transformed == original and previous[HOST_KEY] == proxy_value(
-        config_data
-    )
 
     return {
         "exists": True,
@@ -74,8 +76,9 @@ def store_dolphin_previous(patch_state: dict, dolphin: dict) -> None:
     Re-running the patch while the ini is already patched would otherwise
     capture the proxy's own values as "previous"; keep the first-captured set.
     """
-    if not (dolphin.get("already_patched") and "dolphin_previous" in patch_state):
-        patch_state["dolphin_previous"] = dolphin.get("previous", {})
+    patch_state["dolphin_previous"] = merged_previous(
+        patch_state.get("dolphin_previous"), dolphin, (HARDCORE_KEY,)
+    )
     patch_state["dolphin_ini_path"] = dolphin.get("path")
 
 
@@ -98,12 +101,14 @@ def revert_dolphin_ini(config_data: dict, previous: dict | None = None) -> dict:
     return {"exists": True, "changed": transformed != current, "path": str(target)}
 
 
-def build_patched_dolphin_ini(content: str, config_data: dict) -> str:
+def build_patched_dolphin_ini(
+    content: str, config_data: dict, hardcore: dict[str, str | None] | None = None
+) -> str:
     return update_achievements_section(
         content,
         {
             HOST_KEY: proxy_value(config_data),
-            HARDCORE_KEY: "False",
+            **({HARDCORE_KEY: "False"} if hardcore is None else hardcore),
         },
     )
 
@@ -125,13 +130,10 @@ def build_reverted_dolphin_ini(content: str, previous: dict) -> str:
     # Unlike PPSSPP, Dolphin's default ini has no HostUrl key at all until
     # patched, so a captured `None` (never set / sanitized away) means the
     # key should be removed entirely rather than restored as an empty value.
-    return update_achievements_section(
-        content,
-        {
-            HOST_KEY: previous.get(HOST_KEY),
-            HARDCORE_KEY: previous.get(HARDCORE_KEY) or "False",
-        },
-    )
+    updates = {HOST_KEY: previous.get(HOST_KEY)}
+    if HARDCORE_KEY in previous:
+        updates[HARDCORE_KEY] = previous[HARDCORE_KEY] or "False"
+    return update_achievements_section(content, updates)
 
 
 def update_achievements_section(

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .auth import resolve_credentials
+from .casual_start import with_casual_decision
 from .config import (
     CONFIG_FILE,
     configure_logging,
@@ -99,7 +100,13 @@ from .watch_folders import (
     watch_folder,
     watched_folders,
 )
-from .state import load_online_state, load_patch_state, save_patch_state, save_online_state
+from .state import (
+    carry_previous_values,
+    load_online_state,
+    load_patch_state,
+    save_online_state,
+    save_patch_state,
+)
 from .ui import write_status_image, write_text_image
 from .update import (
     update_status,
@@ -130,18 +137,20 @@ def _patch_emulator_configs(config_data: dict, cfg_path: str) -> list[str]:
     remove_stale_hook()
     # Read before the first patch: save_patch_state() rewrites the whole file, so
     # patch_retroarch_cfg() below drops every key it does not own.
-    previous_secondary = (load_patch_state() or {}).get("secondary_cfgs", [])
+    saved = load_patch_state() or {}
+    config_data = with_casual_decision(config_data)
     result = patch_retroarch_cfg(cfg_path, config_data)
     enforce_patched_cfg(cfg_path, config_data)
-    secondary = patch_secondary_retroarch_cfgs(config_data, previous_secondary)
+    secondary = patch_secondary_retroarch_cfgs(config_data, saved.get("secondary_cfgs", []))
     enforce_secondary_retroarch_cfgs(config_data)
-    batocera = patch_batocera_conf(config_data)
-    ppsspp = patch_ppsspp_ini(config_data)
-    dolphin = patch_dolphin_ini(config_data)
-    pcsx2 = patch_pcsx2_ini(config_data)
-    duckstation = patch_duckstation_ini(config_data)
-    flycast = patch_flycast_cfg(config_data)
+    batocera = patch_batocera_conf(config_data, saved.get("batocera_previous"))
+    ppsspp = patch_ppsspp_ini(config_data, saved.get("ppsspp_previous"))
+    dolphin = patch_dolphin_ini(config_data, saved.get("dolphin_previous"))
+    pcsx2 = patch_pcsx2_ini(config_data, saved.get("pcsx2_previous"))
+    duckstation = patch_duckstation_ini(config_data, saved.get("duckstation_previous"))
+    flycast = patch_flycast_cfg(config_data, saved.get("flycast_previous"))
     patch_state = load_patch_state() or {}
+    carry_previous_values(saved, patch_state)
     store_secondary_retroarch_previous(patch_state, secondary)
     store_batocera_previous(patch_state, batocera)
     store_ppsspp_previous(patch_state, ppsspp)

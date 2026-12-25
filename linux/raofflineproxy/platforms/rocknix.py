@@ -213,8 +213,8 @@ class RocknixPlatform(Platform):
         # ROCKNIX has no batocera.conf/knulli.conf, but its system.cfg is the same thing
         # under a different name: EmulationStation writes the identical
         # global.retroachievements[.hardcore] keys there, and setsettings.sh feeds them
-        # into RetroArch. Without this, hardcore stays on and every unlock the proxy
-        # forwards is rejected with hardcore_not_supported.
+        # into RetroArch. Without this, hardcore would stay on when the proxy starts
+        # offline.
         return detect_system_cfg(config_data)
 
     def ppsspp_ini(self) -> Path | None:

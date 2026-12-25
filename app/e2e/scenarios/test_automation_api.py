@@ -142,7 +142,7 @@ class TestStart:
         assert status["shouldBeRunning"] is True
         wait_until(android.proxy_service_running, 60, message="ProxyService running")
         assert android.cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
-        assert android.cfg_value(HARDCORE_KEY) == "false"
+        assert android.cfg_value(HARDCORE_KEY) == "true"
         assert wait_until(
             lambda: android.flycast_host_override() == PROXY_BASE,
             30,
@@ -213,6 +213,26 @@ class TestStop:
         assert status["running"] is False
         assert android.cfg_value(CUSTOM_HOST_KEY) == ""
         assert android.cfg_value(HARDCORE_KEY) == "true"
+
+
+class TestStartAfterPowerOff:
+    def test_an_online_start_gives_hardcore_back_after_a_casual_one(self, android):
+        android.device.set_airplane_mode(True)
+        android.start_proxy()
+        assert android.cfg_value(HARDCORE_KEY) == "false"
+        android.device.set_battery_unrestricted(APP_PACKAGE, True)
+        try:
+            android.device.force_stop(APP_PACKAGE)
+            android.device.set_airplane_mode(False)
+            wait_until(android.device.has_validated_internet, 120, message="internet back")
+
+            assert android.control("start")[0] == "ok"
+
+            wait_until(android.proxy_service_running, 60, message="ProxyService running")
+            assert android.cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
+            assert android.cfg_value(HARDCORE_KEY) == "true"
+        finally:
+            android.device.set_battery_unrestricted(APP_PACKAGE, False)
 
 
 class TestBackgroundStart:
