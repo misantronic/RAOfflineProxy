@@ -27,6 +27,18 @@ def running(android):
     return android
 
 
+def start_hardcore_session(session) -> None:
+    session.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
+    status, payload = session.emulator.start_session(
+        USER, TOKEN, MSLUG_GAME_ID, hardcore=1, rom_hash=MSLUG_HASH
+    )
+    assert status == 200 and payload["Success"] is True
+
+
+def hardcore_award(session, achievement_id: int) -> tuple:
+    return session.emulator.award(USER, TOKEN, achievement_id, hardcore=1, rom_hash=MSLUG_HASH)
+
+
 class TestProxyLifecycle:
     def test_start_patches_retroarch_cfg_and_keeps_a_backup(self, android):
         assert android.cfg_value(HARDCORE_KEY) == "true"
@@ -34,7 +46,7 @@ class TestProxyLifecycle:
         android.start_proxy()
 
         assert android.cfg_value(CUSTOM_HOST_KEY) == PROXY_VALUE
-        assert android.cfg_value(HARDCORE_KEY) == "false"
+        assert android.cfg_value(HARDCORE_KEY) == "true"
         assert android.backup() == retroarch_cfg(hardcore=True)
 
     def test_start_sends_the_host_override_broadcast(self, android):
@@ -81,7 +93,7 @@ class TestProxyLifecycle:
 
 
 class TestOnline:
-    def test_launching_a_game_online_forwards_and_tags_the_user_agent(self, running):
+    def test_launching_a_game_online_forwards_the_requests_verbatim(self, running):
         responses = running.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
 
         assert responses["login"]["Success"] is True
@@ -90,7 +102,7 @@ class TestOnline:
 
         patch_requests = running.ra.journal("patch")
         assert patch_requests, "patch never reached RA"
-        assert "RAOfflineProxy/" in patch_requests[-1]["userAgent"]
+        assert patch_requests[-1]["userAgent"] == running.emulator.user_agent
         assert running.ra.violations() == []
 
     def test_unknown_hash_reports_no_game(self, running):
@@ -107,17 +119,45 @@ class TestOnline:
         assert running.ra.violations() == []
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, running):
-        running.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        running.ra.clear_journal()
+class TestOnlineHardcore:
+    def test_online_hardcore_goes_out_verbatim(self, running):
+        start_hardcore_session(running)
 
-        status, payload = running.emulator.award(USER, TOKEN, 22001, hardcore=1)
+        status, payload = hardcore_award(running, 22001)
 
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-        assert running.ra.journal("awardachievement") == []
+        assert status == 200 and payload["Success"] is True
+        award = running.ra.journal("awardachievement")[-1]
+        assert award["params"]["h"] == "1"
+        assert award["userAgent"] == running.emulator.user_agent
         assert running.ra.violations() == []
+
+    def test_connection_lost_mid_game_keeps_the_unlock(self, running):
+        start_hardcore_session(running)
+        running.go_offline()
+
+        status, _payload = hardcore_award(running, 22002)
+        assert status == 503, "the emulator has to keep retrying in hardcore"
+        running.wait_for_notification_text("1 pending award")
+
+        running.go_online()
+        assert wait_until(
+            lambda: 22002 in running.ra.unlocks(USER, MSLUG_GAME_ID),
+            180,
+            message="casual copy flushed to RA",
+        )
+        status, _payload = hardcore_award(running, 22002)
+        assert status == 200
+        awards = running.ra.journal("awardachievement")
+        assert [entry["params"]["h"] for entry in awards] == ["0", "1"]
+        assert running.ra.violations() == []
+
+    def test_offline_start_is_casual_until_the_stop(self, android):
+        android.device.set_airplane_mode(True)
+        android.start_proxy()
+        assert android.cfg_value(HARDCORE_KEY) == "false"
+
+        android.stop_proxy()
+        assert android.cfg_value(HARDCORE_KEY) == "true"
 
 
 class TestOffline:

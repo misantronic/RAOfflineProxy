@@ -23,6 +23,8 @@ import com.raofflineproxy.ui.broadcastDisabledResult
 import com.raofflineproxy.ui.broadcastNotPatchedResult
 import com.raofflineproxy.ui.configDisabledResult
 import com.raofflineproxy.ui.configNotPatchedResult
+import com.raofflineproxy.ui.hardcoreWasEnabled
+import com.raofflineproxy.ui.isPatchedThisRun
 import com.raofflineproxy.ui.loadConfigSafUri
 import com.raofflineproxy.ui.loadEmulatorSupport
 import com.raofflineproxy.ui.patchBroadcastCfg
@@ -44,6 +46,7 @@ internal object HeadlessProxy {
         val emulatorSupport = loadEmulatorSupport(context)
         if (!emulatorSupport.canStartProxy) return HeadlessStartResult.NoEmulatorEnabled
         if (!isLoopbackPortAvailable(PrefsConstants.loadProxyPort(context))) return HeadlessStartResult.PortUnavailable
+        CasualStart.decide(context)
 
         val prefs = context.getSharedPreferences(PrefsConstants.PREFS_NAME, Context.MODE_PRIVATE)
         val started = if (PrefsConstants.loadWirelessDebuggingPatchingEnabled(context)) {
@@ -97,6 +100,7 @@ internal object HeadlessProxy {
         emulatorSupport: EmulatorSupport
     ): Boolean {
         prefs.edit { remove(PrefsConstants.KEY_SKIP_NEXT_CFG_REVERT) }
+        undoLeftoverCasualStart(context, prefs)
 
         val configResults = Emulator.CONFIG_MANAGED.associateWith { emulator ->
             patchConfigAndPersist(context, prefs, emulator, emulatorSupport.isEnabled(emulator))
@@ -115,6 +119,21 @@ internal object HeadlessProxy {
 
         rollbackAutomaticPatching(context, prefs, patchedEmulators, configResults)
         return false
+    }
+
+    /** A power-off never stops the proxy, so hardcore can still be off from a casual start before it. */
+    private fun undoLeftoverCasualStart(context: Context, prefs: SharedPreferences) {
+        Emulator.CONFIG_MANAGED
+            .filter { prefs.isPatchedThisRun(it) && prefs.hardcoreWasEnabled(it) }
+            .forEach { emulator ->
+                val result = revertConfigCfg(
+                    context = context,
+                    emulator = emulator,
+                    treeUri = loadConfigSafUri(context, emulator),
+                    restoreHardcore = true
+                )
+                Log.i(TAG, "${emulator.displayName} hardcore given back after a power-off: ${result.success}")
+            }
     }
 
     private fun rollbackAutomaticPatching(

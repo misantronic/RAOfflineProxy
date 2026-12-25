@@ -1,6 +1,7 @@
 package com.raofflineproxy.adb
 
 import com.raofflineproxy.proxy.LoginCredentials
+import com.raofflineproxy.service.CasualStart
 import com.raofflineproxy.ui.Emulator
 import com.raofflineproxy.ui.buildPatchedContent
 import com.raofflineproxy.ui.buildPatchedDolphinContent
@@ -42,7 +43,10 @@ internal data class AdbCfgResult(
 
 internal data class AdbGameSettingsOverride(val fileName: String, val originalValue: String)
 
-internal class AdbConfigPatcher(private val shell: RestrictedAdbShell) {
+internal class AdbConfigPatcher(
+    private val shell: RestrictedAdbShell,
+    private val forceCasual: Boolean = CasualStart.isForced
+) {
 
     fun findConfig(file: AdbConfigFile, preferredOrder: List<String>): AdbFileTarget? {
         val allowed = file.emulator.packageCandidates
@@ -92,7 +96,7 @@ internal class AdbConfigPatcher(private val shell: RestrictedAdbShell) {
         var hardcoreWas = false
         var alreadyPatched = false
         val result = transform(target) { original ->
-            hardcoreWas = detectHardcore(file, original)
+            hardcoreWas = forceCasual && detectHardcore(file, original)
             alreadyPatched = isPatched(file, original, proxyAddress)
             patchContent(file, original, proxyAddress, credentials)
         }.copy(
@@ -103,6 +107,7 @@ internal class AdbConfigPatcher(private val shell: RestrictedAdbShell) {
         if (!result.success || file != AdbConfigFile.Dolphin) return result
 
         val previousGameSettings = previous?.takeIf { it.packageName == target.packageName }?.gameSettings.orEmpty()
+        if (!forceCasual) return result.copy(gameSettings = previousGameSettings)
         val gameSettings = patchDolphinGameSettings(target.packageName, previousGameSettings)
         if (gameSettings != null) return result.copy(gameSettings = gameSettings)
 
@@ -221,9 +226,9 @@ internal class AdbConfigPatcher(private val shell: RestrictedAdbShell) {
         proxyAddress: String,
         credentials: LoginCredentials?
     ): String = when (file) {
-        AdbConfigFile.RetroArch -> buildPatchedContent(content, proxyAddress)
-        AdbConfigFile.Dolphin -> buildPatchedDolphinContent(content, proxyAddress, credentials)
-        AdbConfigFile.Ppsspp -> buildPatchedPpssppContent(content, proxyAddress)
+        AdbConfigFile.RetroArch -> buildPatchedContent(content, proxyAddress, forceCasual)
+        AdbConfigFile.Dolphin -> buildPatchedDolphinContent(content, proxyAddress, credentials, forceCasual)
+        AdbConfigFile.Ppsspp -> buildPatchedPpssppContent(content, proxyAddress, forceCasual)
     }
 
     private fun revertContent(file: AdbConfigFile, content: String, restoreHardcore: Boolean): String = when (file) {

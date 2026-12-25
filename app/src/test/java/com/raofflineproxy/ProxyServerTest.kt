@@ -27,7 +27,7 @@ import com.raofflineproxy.proxy.filterWarningAchievementIds
 import com.raofflineproxy.proxy.filterWarningAchievementFromPatchResponse
 import com.raofflineproxy.proxy.filterWarningAchievementFromAchievementSetsResponse
 import com.raofflineproxy.proxy.filterWarningAchievementFromStartSessionResponse
-import com.raofflineproxy.proxy.filterWarningAchievementForOnline
+import com.raofflineproxy.proxy.filterWarningAchievements
 import com.raofflineproxy.proxy.normalizedCacheKey
 import com.raofflineproxy.proxy.sanitizeHttpReasonPhrase
 import com.raofflineproxy.proxy.shouldCacheResponse
@@ -284,25 +284,25 @@ class ProxyServerTest {
         assertEquals(body, filterWarningAchievementFromAchievementSetsResponse(body))
     }
 
-    // ── filterWarningAchievementForOnline() ──
+    // ── filterWarningAchievements() ──
 
     @Test
-    fun filterWarningAchievementForOnline_dispatchesToPatchFilter() {
+    fun filterWarningAchievements_dispatchesToPatchFilter() {
         val body = """{"Success":true,"PatchData":{"ID":1}}"""
-        assertEquals(filterWarningAchievementFromPatchResponse(body), filterWarningAchievementForOnline("patch", body))
+        assertEquals(filterWarningAchievementFromPatchResponse(body), filterWarningAchievements("patch", body))
     }
 
     @Test
-    fun filterWarningAchievementForOnline_dispatchesToAchievementSetsFilter() {
+    fun filterWarningAchievements_dispatchesToAchievementSetsFilter() {
         val body = """{"Success":true,"GameId":1,"Sets":[]}"""
-        assertEquals(filterWarningAchievementFromAchievementSetsResponse(body), filterWarningAchievementForOnline("achievementsets", body))
+        assertEquals(filterWarningAchievementFromAchievementSetsResponse(body), filterWarningAchievements("achievementsets", body))
     }
 
     @Test
-    fun filterWarningAchievementForOnline_passthroughForOtherActions() {
+    fun filterWarningAchievements_passthroughForOtherActions() {
         val body = """{"Success":true}"""
-        assertEquals(body, filterWarningAchievementForOnline("login2", body))
-        assertEquals(body, filterWarningAchievementForOnline(null, body))
+        assertEquals(body, filterWarningAchievements("login2", body))
+        assertEquals(body, filterWarningAchievements(null, body))
     }
 
     // ── filterWarningAchievementFromStartSessionResponse() ──
@@ -313,9 +313,9 @@ class ProxyServerTest {
     }
 
     @Test
-    fun filterWarningAchievementForOnline_dispatchesToStartSessionFilter() {
+    fun filterWarningAchievements_dispatchesToStartSessionFilter() {
         val body = """{"Success":true}"""
-        assertEquals(filterWarningAchievementFromStartSessionResponse(body), filterWarningAchievementForOnline("startsession", body))
+        assertEquals(filterWarningAchievementFromStartSessionResponse(body), filterWarningAchievements("startsession", body))
     }
 
     // ── proxyIsHardcoreRequest() ──

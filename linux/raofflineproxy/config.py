@@ -25,6 +25,7 @@ RA_HOST = "https://retroachievements.org"
 RA_MEDIA_HOST = "https://media.retroachievements.org"
 APP_VERSION = os.environ.get("RAOFFLINEPROXY_APP_VERSION") or "3.3.0-alpha1"
 PROXY_UA_TAG = f"RAOfflineProxy/{platforms.current().user_agent_os}/{APP_VERSION}"
+FORCE_CASUAL_KEY = "force_casual"
 FALLBACK_USER_AGENT = "RetroArch/1.21.0 (Linux)"
 
 DEFAULT_PROXY_PORT = 8080
@@ -125,6 +126,11 @@ def proxy_host(config_data: dict) -> str:
 
 def proxy_value(config_data: dict) -> str:
     return f"{proxy_host(config_data)}:{proxy_port(config_data)}"
+
+
+def is_casual_forced(config_data: dict) -> bool:
+    """Decided once per proxy start, see casual_start.with_casual_decision()."""
+    return bool(config_data.get(FORCE_CASUAL_KEY, True))
 
 
 def proxy_base(config_data: dict) -> str:

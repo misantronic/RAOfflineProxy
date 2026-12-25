@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from linux.tests.e2e.scenarios._hardcore_common import OnlineHardcoreChecks
 from linux.tests.e2e.scenarios._usage_stats_common import UsageStatsChecks
 
 USER = "testuser"
@@ -96,7 +97,7 @@ class TestSystemdOwnsTheProcess:
         assert systemctl(installed, "is-active --quiet").ok
 
         after = installed.container.read_file(installed.device.retroarch_cfg)
-        assert cfg_value(after, HARDCORE_KEY) == "false"
+        assert cfg_value(after, HARDCORE_KEY) == "true"
         assert cfg_value(after, CUSTOM_HOST_KEY) == installed.device.proxy_value
 
     def test_the_service_runs_as_the_device_user_not_root(self, installed):
@@ -170,7 +171,7 @@ class TestAutostart:
 
         patched = installed.container.read_file(installed.device.retroarch_cfg)
         assert cfg_value(patched, CUSTOM_HOST_KEY) == installed.device.proxy_value
-        assert cfg_value(patched, HARDCORE_KEY) == "false"
+        assert cfg_value(patched, HARDCORE_KEY) == "true"
 
 
 class TestCaching:
@@ -216,16 +217,8 @@ class TestCaching:
         assert installed.cli.cached_game_count() == 1
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
-        installed.cli.run("start-proxy", check=True)
-        installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        installed.ra.clear_journal()
-
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-        assert installed.ra.violations() == []
+class TestOnlineHardcore(OnlineHardcoreChecks):
+    pass
 
 
 class TestOfflineAwardCycle:

@@ -157,6 +157,13 @@ class FakeRaTests(unittest.TestCase):
         violations = self.ctl_get("/_ctl/violations")
         self.assertEqual(violations["violations"][0]["kind"], "hardcore_request")
 
+    def test_untouched_hardcore_request_is_fine(self) -> None:
+        self.dorequest(
+            "r=awardachievement&u=testuser&t=%s&a=22001&h=1" % TOKEN,
+            user_agent="RetroArch/1.21.0 (Linux)",
+        )
+        self.assertEqual(self.ctl_get("/_ctl/violations")["count"], 0)
+
     def test_unsupported_client_user_agent_is_rejected(self) -> None:
         status, payload = self.dorequest(
             "r=gameid&m=" + MSLUG_HASH, user_agent="curl/8.4.0"

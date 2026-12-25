@@ -23,8 +23,8 @@ def detect_pcsx2_ini(config_data: dict) -> str | None:
     )
 
 
-def patch_pcsx2_ini(config_data: dict) -> dict:
-    return achievements_ini.patch(PCSX2, detect_pcsx2_ini(config_data), config_data)
+def patch_pcsx2_ini(config_data: dict, saved: dict | None = None) -> dict:
+    return achievements_ini.patch(PCSX2, detect_pcsx2_ini(config_data), config_data, saved)
 
 
 def store_pcsx2_previous(patch_state: dict, pcsx2: dict) -> None:

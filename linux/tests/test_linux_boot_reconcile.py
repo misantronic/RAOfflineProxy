@@ -15,6 +15,7 @@ class ApplyProxyTests(unittest.TestCase):
                 return_value={"already_patched": False, "changed": True},
             ),
             mock.patch.object(main, "enforce_patched_cfg"),
+            mock.patch.object(main, "with_casual_decision", side_effect=dict),
             mock.patch.object(
                 main,
                 "patch_batocera_conf",
@@ -128,6 +129,7 @@ class SecondaryRetroarchCfgWiringTests(unittest.TestCase):
                 return_value={"already_patched": False, "changed": True},
             ),
             mock.patch.object(main, "enforce_patched_cfg"),
+            mock.patch.object(main, "with_casual_decision", side_effect=dict),
             mock.patch.object(
                 main,
                 "patch_batocera_conf",
@@ -156,6 +158,7 @@ class SecondaryRetroarchCfgWiringTests(unittest.TestCase):
                 return_value={"already_patched": False, "changed": True},
             ),
             mock.patch.object(main, "enforce_patched_cfg"),
+            mock.patch.object(main, "with_casual_decision", side_effect=dict),
             mock.patch.object(
                 main,
                 "patch_batocera_conf",

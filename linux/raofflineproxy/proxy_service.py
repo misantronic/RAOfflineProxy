@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Sequence
 from pathlib import Path
 import socket
 import socketserver
@@ -28,6 +27,12 @@ from .config import (
 )
 from .flusher import flush_pending_awards
 from .game_indexer import GameIndexer
+from .hardcore_session import (
+    SessionOrigins,
+    casual_request,
+    request_game_hash,
+    with_hardcore_unlocks,
+)
 from .image_cache import (
     IMAGE_PATH_PREFIXES,
     resolve_cached_static_asset,
@@ -76,7 +81,10 @@ LOGGER = logging.getLogger("raofflineproxy")
 MAX_REQUEST_BODY_BYTES = 1_048_576
 SOCKET_TIMEOUT_SECONDS = 30
 
-AWARD_ACTIONS = {"awardachievement", "submitlbentry"}
+AWARD_ACTIONS = {"awardachievement"}
+LEADERBOARD_ACTION = "submitlbentry"
+# Older rcheevos versions announce a session with postactivity instead of startsession
+SESSION_START_ACTIONS = {"startsession", "postactivity"}
 FAKE_OFFLINE_SUCCESS_ACTIONS = {"ping", "postactivity"}
 REFRESH_PLAYED_WINDOW_DAYS = 7
 ONLINE_REFRESH_IDLE_DELAY_SECONDS = 5 * 60
@@ -280,6 +288,7 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         self.activity = GameActivityTracker()
         self.flush_lock = threading.Lock()
         self.pending_award_lock = threading.Lock()
+        self.session_origins = SessionOrigins()
         host = proxy_host(self.config_data)
         port = proxy_port(self.config_data)
         inherited = adopt_listen_socket()
@@ -354,8 +363,14 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         if action in LAST_PLAYED_ACTIONS:
             self.record_game_activity(path, raw_body)
 
+        if action == LEADERBOARD_ACTION:
+            return self.handle_leaderboard_entry(path, raw_body, headers)
+
         if action in AWARD_ACTIONS:
             return self.handle_award_request(path, raw_body, headers)
+
+        if action in SESSION_START_ACTIONS:
+            return self.handle_session_start(method, path, raw_body, action, headers)
 
         if action == "unlocks" and not self.is_online():
             game_id = extract_request_param(path, raw_body, "g")
@@ -363,16 +378,14 @@ class ProxyRuntimeServer(ThreadingTCPServer):
             if game_id and user:
                 return ok_json(self.build_offline_unlocks_response(int(game_id), user))
 
-        if action == "startsession" and not self.is_online():
-            return self.handle_start_session(path, raw_body)
-
-        if is_hardcore_request(path, raw_body):
-            if not self.is_online():
-                return error_json(503, "upstream unavailable")
-            return self.forward_to_upstream(method, path, raw_body, headers)
-
         if action in FAKE_OFFLINE_SUCCESS_ACTIONS and not self.is_online():
             return ok_json('{"Success":true}')
+
+        if action == "ping" and self.is_offline_hardcore_session(path, raw_body):
+            casual_path, casual_body = casual_request(path, raw_body)
+            return self.forward_to_upstream(
+                method, casual_path, casual_body, headers, verbatim=False
+            )
 
         if action in ALWAYS_TRY_UPSTREAM_ACTIONS:
             upstream = self.forward_to_upstream_result(method, path, raw_body, headers)
@@ -419,25 +432,88 @@ class ProxyRuntimeServer(ThreadingTCPServer):
 
         return ok_json(cached["responseBody"])
 
+    def is_offline_hardcore_session(self, path: str, raw_body: str) -> bool:
+        """The emulator plays in hardcore, but the session did not start live."""
+        return is_hardcore_request(path, raw_body) and not self.is_live_session(path, raw_body)
+
+    def is_live_session(self, path: str, raw_body: str) -> bool:
+        return self.session_origins.is_live(request_game_hash(path, raw_body))
+
+    def handle_session_start(
+        self, method: str, path: str, raw_body: str, action: str, headers: dict[str, str]
+    ) -> bytes:
+        game_hash = request_game_hash(path, raw_body)
+        if self.is_online():
+            upstream = self.forward_to_upstream_result(method, path, raw_body, headers)
+            if upstream[0] != "network_error":
+                started = upstream[0] == "success" and should_cache_response(upstream[5] or "")
+                self.session_origins.record(game_hash, live=started)
+                return self.online_response(upstream, path, raw_body, action, headers)
+            LOGGER.warning("Connection lost during %s, starting the session offline", action)
+
+        self.session_origins.record(game_hash, live=False)
+        if action == "startsession":
+            return self.handle_start_session(path, raw_body)
+        return ok_json('{"Success":true}')
+
     def handle_award_request(
         self, path: str, raw_body: str, headers: dict[str, str]
     ) -> bytes:
-        if is_hardcore_request(path, raw_body):
-            return error_json(403, "hardcore_not_supported")
+        if not is_hardcore_request(path, raw_body):
+            return self.submit_casual_award(path, raw_body, headers, verbatim=True)
+        if self.is_live_session(path, raw_body):
+            return self.submit_hardcore_award(path, raw_body, headers)
 
-        if self.is_online():
-            upstream = self.forward_to_upstream_result("POST", path, raw_body, headers)
-            if upstream[0] == "success":
-                self.schedule_post_award_refresh(path, raw_body, headers)
-                return raw_response_bytes(
-                    upstream[1], upstream[3], upstream[4], upstream[2]
-                )
-            if upstream[0] == "http_error":
-                return raw_response_bytes(
-                    upstream[1], upstream[3], upstream[4], upstream[2]
-                )
+        LOGGER.info("Hardcore award from a session that started offline, recording it as casual")
+        casual_path, casual_body = casual_request(path, raw_body)
+        return self.submit_casual_award(casual_path, casual_body, headers, verbatim=False)
 
+    def submit_casual_award(
+        self, path: str, raw_body: str, headers: dict[str, str], verbatim: bool
+    ) -> bytes:
+        response = self.submit_online(path, raw_body, headers, verbatim)
+        if response is not None:
+            return response
         return self.queue_offline_award(path, raw_body, headers)
+
+    def submit_hardcore_award(
+        self, path: str, raw_body: str, headers: dict[str, str]
+    ) -> bytes:
+        response = self.submit_online(path, raw_body, headers, verbatim=True)
+        if response is not None:
+            return response
+
+        # The 503 keeps the emulator retrying in hardcore. The casual copy makes sure
+        # the unlock is not lost if the emulator closes before the connection is back.
+        casual_path, casual_body = casual_request(path, raw_body)
+        if not self.queue_award(casual_path, casual_body, headers):
+            LOGGER.error("Casual copy of a hardcore award could not be queued")
+        return error_json(503, "offline")
+
+    def submit_online(
+        self, path: str, raw_body: str, headers: dict[str, str], verbatim: bool
+    ) -> bytes | None:
+        """The server's answer, or None when it could not be reached."""
+        if not self.is_online():
+            return None
+        upstream = self.forward_to_upstream_result("POST", path, raw_body, headers, verbatim)
+        if upstream[0] == "network_error":
+            return None
+        if upstream[0] == "success" and extract_action(path, raw_body) in AWARD_ACTIONS:
+            self.schedule_post_award_refresh(path, raw_body, headers)
+        return raw_response_bytes(upstream[1], upstream[3], upstream[4], upstream[2])
+
+    def handle_leaderboard_entry(
+        self, path: str, raw_body: str, headers: dict[str, str]
+    ) -> bytes:
+        # Leaderboards only exist in hardcore, so an entry is never queued as casual.
+        live = self.is_live_session(path, raw_body)
+        response = self.submit_online(path, raw_body, headers, verbatim=live)
+        if response is not None:
+            return response
+        if live:
+            return error_json(503, "offline")
+        return error_json(403, "Leaderboards need a game started online")
 
     def schedule_post_award_refresh(
         self, path: str, raw_body: str, headers: dict[str, str]
@@ -492,7 +568,10 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         if not game_id or not user:
             return error_json(400, "bad request")
 
-        return ok_json(self.build_offline_start_session_response(int(game_id), user))
+        session = self.build_offline_start_session_response(int(game_id), user)
+        return ok_json(
+            with_hardcore_unlocks(session) if is_hardcore_request(path, raw_body) else session
+        )
 
     def queue_offline_award(
         self, path: str, raw_body: str, headers: dict[str, str]
@@ -524,11 +603,20 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         action: str | None,
         headers: dict[str, str],
     ) -> bytes:
-        user_agent = headers.get("User-Agent") or headers.get("user-agent") or FALLBACK_USER_AGENT
         upstream = self.forward_to_upstream_result(method, path, raw_body, headers)
         if upstream[0] == "network_error":
             return self.handle_offline_request(path, raw_body, action)
+        return self.online_response(upstream, path, raw_body, action, headers)
 
+    def online_response(
+        self,
+        upstream: tuple[str, int, str, bytes, str | None, str | None],
+        path: str,
+        raw_body: str,
+        action: str | None,
+        headers: dict[str, str],
+    ) -> bytes:
+        user_agent = headers.get("User-Agent") or headers.get("user-agent") or FALLBACK_USER_AGENT
         if upstream[0] != "success":
             return error_json(503, "upstream unavailable")
 
@@ -545,20 +633,25 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         if response_body is None:
             return error_json(503, "invalid upstream response")
 
-        response_body = filter_warning_achievements_for_action(action, response_body)
+        # The emulator gets the server's answer as it is; only the offline copy is filtered.
+        cacheable_body = filter_warning_achievements_for_action(action, response_body)
 
         if action == "startsession" and should_cache_response(response_body):
             game_id = extract_request_param(path, raw_body, "g")
             user = extract_request_param(path, raw_body, "u")
             if game_id and user:
                 self.storage.upsert_cache(
-                    cache_keys.start_session(game_id, user), response_body
+                    cache_keys.start_session(game_id, user), cacheable_body
                 )
                 self.refresh_unlocks_from_start_session(
-                    int(game_id), user, response_body
+                    int(game_id), user, cacheable_body
                 )
 
-        if should_cache_response(response_body) and should_cache_action(action, path):
+        if (
+            should_cache_response(response_body)
+            and should_cache_action(action, path)
+            and not is_hardcore_request(path, raw_body)
+        ):
             proxy_base_url = self._proxy_base_url()
             game_id_str = extract_request_param(path, raw_body, "g")
             game_id_int = int(game_id_str) if game_id_str and game_id_str.isdigit() else None
@@ -567,7 +660,7 @@ class ProxyRuntimeServer(ThreadingTCPServer):
                 _start_image_downloads(downloads, user_agent, game_id_int)
             key = cache_key_for_request(path, raw_body)
 
-            self.storage.upsert_cache(key, response_body)
+            self.storage.upsert_cache(key, cacheable_body)
             if action == "patch":
                 user = extract_request_param(path, raw_body, "u")
                 token = extract_request_param(path, raw_body, "t")
@@ -590,18 +683,20 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         except Exception:
             return
 
-        unlock_entries = payload.get("Unlocks")
-        if not isinstance(unlock_entries, Sequence) or isinstance(
-            unlock_entries, (str, bytes, bytearray)
-        ):
+        if not isinstance(payload.get("Unlocks"), list):
             return
 
+        # A hardcore unlock counts for casual play too and may only be listed there.
         unlock_ids: list[int] = []
-        for item in unlock_entries:
+        for item in [*payload["Unlocks"], *(payload.get("HardcoreUnlocks") or [])]:
             if not isinstance(item, dict):
                 continue
             achievement_id = item.get("ID")
-            if isinstance(achievement_id, int) and achievement_id > 0:
+            if (
+                isinstance(achievement_id, int)
+                and achievement_id > 0
+                and achievement_id not in unlock_ids
+            ):
                 unlock_ids.append(achievement_id)
 
         unlock_ids = filter_warning_achievement_ids(unlock_ids)
@@ -754,9 +849,14 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         ]
 
     def forward_to_upstream(
-        self, method: str, path: str, raw_body: str, headers: dict[str, str]
+        self,
+        method: str,
+        path: str,
+        raw_body: str,
+        headers: dict[str, str],
+        verbatim: bool = True,
     ) -> bytes:
-        upstream = self.forward_to_upstream_result(method, path, raw_body, headers)
+        upstream = self.forward_to_upstream_result(method, path, raw_body, headers, verbatim)
         if upstream[0] == "success":
             return raw_response_bytes(
                 upstream[1], upstream[3], upstream[4], upstream[2]
@@ -768,10 +868,15 @@ class ProxyRuntimeServer(ThreadingTCPServer):
         return error_json(503, "upstream unavailable")
 
     def forward_to_upstream_result(
-        self, method: str, path: str, raw_body: str, headers: dict[str, str]
+        self,
+        method: str,
+        path: str,
+        raw_body: str,
+        headers: dict[str, str],
+        verbatim: bool = True,
     ) -> tuple[str, int, str, bytes, str | None, str | None]:
         url = f"{upstream_host(self.config_data)}{path}"
-        request_headers = build_forward_headers(headers)
+        request_headers = build_forward_headers(headers, verbatim)
         counted = path.startswith("/dorequest.php")
         try:
             if method == "POST":

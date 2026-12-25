@@ -20,7 +20,7 @@ class PpssppCfgPatcherTest {
             AchievementsChallengeMode = True
         """.trimIndent()
 
-        val patched = buildPatchedPpssppContent(cfg, proxyAddress)
+        val patched = buildPatchedPpssppContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("AchievementsHost = $proxyAddress"))
         assertTrue(patched.contains("AchievementsChallengeMode = False"))
@@ -28,7 +28,7 @@ class PpssppCfgPatcherTest {
 
     @Test
     fun buildPatchedPpssppContent_appendsAchievementsSectionWhenMissing() {
-        val patched = buildPatchedPpssppContent("[System]\nLanguage = en_US", proxyAddress)
+        val patched = buildPatchedPpssppContent("[System]\nLanguage = en_US", proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("[Achievements]"))
         assertTrue(patched.contains("AchievementsHost = $proxyAddress"))
@@ -43,7 +43,7 @@ class PpssppCfgPatcherTest {
             AchievementsChallengeMode = False
         """.trimIndent()
 
-        assertEquals(cfg, buildPatchedPpssppContent(cfg, proxyAddress))
+        assertEquals(cfg, buildPatchedPpssppContent(cfg, proxyAddress, forceCasual = true))
     }
 
     @Test
@@ -102,5 +102,15 @@ class PpssppCfgPatcherTest {
     @Test
     fun isPpssppPatchedContent_falseWhenDifferentHost() {
         assertFalse(isPpssppPatchedContent("[Achievements]\nAchievementsHost = other", proxyAddress))
+    }
+
+    @Test
+    fun startedOnline_setsHostAndKeepsHardcoreThroughTheRevert() {
+        val cfg = "[Achievements]\nAchievementsChallengeMode = True"
+        val patched = buildPatchedPpssppContent(cfg, proxyAddress, forceCasual = false)
+
+        assertTrue(patched.contains("AchievementsHost = $proxyAddress"))
+        assertTrue(patched.contains("AchievementsChallengeMode = True"))
+        assertTrue(buildRevertedPpssppContent(patched).contains("AchievementsChallengeMode = True"))
     }
 }

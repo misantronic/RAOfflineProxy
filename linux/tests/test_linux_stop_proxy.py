@@ -16,6 +16,7 @@ class LinuxStartProxyInlineTests(unittest.TestCase):
                 menu_sdl, "patch_retroarch_cfg", return_value=patch_result
             ),
             mock.patch.object(menu_sdl, "enforce_patched_cfg"),
+            mock.patch.object(menu_sdl, "with_casual_decision", side_effect=dict),
             mock.patch.object(menu_sdl, "patch_batocera_conf", return_value={}),
             mock.patch.object(menu_sdl, "patch_ppsspp_ini", return_value={}),
             mock.patch.object(menu_sdl, "patch_dolphin_ini", return_value={}),

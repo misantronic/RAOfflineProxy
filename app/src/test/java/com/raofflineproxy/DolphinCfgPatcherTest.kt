@@ -54,7 +54,7 @@ class DolphinCfgPatcherTest {
             HardcoreEnabled = True
         """.trimIndent()
 
-        val patched = buildPatchedDolphinContent(cfg, proxyAddress)
+        val patched = buildPatchedDolphinContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("HostUrl = $proxyAddress"))
         assertTrue(patched.contains("HardcoreEnabled = False"))
@@ -87,7 +87,7 @@ class DolphinCfgPatcherTest {
 
     @Test
     fun buildPatchedDolphinContent_appendsAchievementsSectionWhenMissing() {
-        val patched = buildPatchedDolphinContent("[Core]\nCPUThread = True", proxyAddress)
+        val patched = buildPatchedDolphinContent("[Core]\nCPUThread = True", proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("[Achievements]"))
         assertTrue(patched.contains("HostUrl = $proxyAddress"))
@@ -102,7 +102,7 @@ class DolphinCfgPatcherTest {
             HardcoreEnabled = False
         """.trimIndent()
 
-        assertEquals(cfg, buildPatchedDolphinContent(cfg, proxyAddress))
+        assertEquals(cfg, buildPatchedDolphinContent(cfg, proxyAddress, forceCasual = true))
     }
 
     @Test
@@ -117,7 +117,8 @@ class DolphinCfgPatcherTest {
         val patched = buildPatchedDolphinContent(
             content = cfg,
             proxyAddress = proxyAddress,
-            storedCredentials = LoginCredentials("player1", "restored-token")
+            storedCredentials = LoginCredentials("player1", "restored-token"),
+            forceCasual = true
         )
 
         assertTrue(patched.contains("Enabled = true"))
@@ -136,7 +137,8 @@ class DolphinCfgPatcherTest {
         val patched = buildPatchedDolphinContent(
             content = cfg,
             proxyAddress = proxyAddress,
-            storedCredentials = LoginCredentials("player1", "restored-token")
+            storedCredentials = LoginCredentials("player1", "restored-token"),
+            forceCasual = true
         )
 
         assertTrue(patched.contains("Enabled = true"))
@@ -250,7 +252,8 @@ class DolphinCfgPatcherTest {
         val patched = buildPatchedDolphinContent(
             content = cfg,
             proxyAddress = proxyAddress,
-            storedCredentials = LoginCredentials("player1", "restored-token")
+            storedCredentials = LoginCredentials("player1", "restored-token"),
+            forceCasual = true
         )
 
         assertTrue(patched.contains("ApiToken = existing-token"))
@@ -268,7 +271,8 @@ class DolphinCfgPatcherTest {
         val patched = buildPatchedDolphinContent(
             content = cfg,
             proxyAddress = proxyAddress,
-            storedCredentials = LoginCredentials("someone-else", "restored-token")
+            storedCredentials = LoginCredentials("someone-else", "restored-token"),
+            forceCasual = true
         )
 
         assertFalse(patched.contains("ApiToken = restored-token"))
@@ -403,5 +407,15 @@ class DolphinCfgPatcherTest {
         ensureDolphinBackupFileExists(target, "new content")
 
         assertEquals("existing backup", backup.readText())
+    }
+
+    @Test
+    fun startedOnline_setsHostAndKeepsHardcoreThroughTheRevert() {
+        val cfg = "[Achievements]\nHardcoreEnabled = True"
+        val patched = buildPatchedDolphinContent(cfg, proxyAddress, forceCasual = false)
+
+        assertTrue(patched.contains("HostUrl = $proxyAddress"))
+        assertTrue(patched.contains("HardcoreEnabled = True"))
+        assertTrue(buildRevertedDolphinContent(patched, restoreHardcore = false).contains("HardcoreEnabled = True"))
     }
 }

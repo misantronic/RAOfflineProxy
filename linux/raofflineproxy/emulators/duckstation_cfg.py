@@ -23,8 +23,8 @@ def detect_duckstation_ini(config_data: dict) -> str | None:
     )
 
 
-def patch_duckstation_ini(config_data: dict) -> dict:
-    return achievements_ini.patch(DUCKSTATION, detect_duckstation_ini(config_data), config_data)
+def patch_duckstation_ini(config_data: dict, saved: dict | None = None) -> dict:
+    return achievements_ini.patch(DUCKSTATION, detect_duckstation_ini(config_data), config_data, saved)
 
 
 def store_duckstation_previous(patch_state: dict, duckstation: dict) -> None:

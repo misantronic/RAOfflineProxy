@@ -164,6 +164,10 @@ class AndroidDevice:
             "cmd connectivity airplane-mode %s" % ("enable" if enabled else "disable")
         )
 
+    def has_validated_internet(self) -> bool:
+        dump = self.adb.shell("dumpsys connectivity", check=False).stdout
+        return re.search(r"NetworkAgentInfo\{.*[&\[ ]VALIDATED\b", dump) is not None
+
     def deny_all_files_access(self, package: str) -> None:
         self.adb.shell("appops set %s MANAGE_EXTERNAL_STORAGE deny" % package)
 

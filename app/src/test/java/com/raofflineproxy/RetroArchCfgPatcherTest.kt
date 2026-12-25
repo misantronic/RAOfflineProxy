@@ -150,7 +150,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "false"
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_custom_host = "$proxyAddress""""))
     }
@@ -163,7 +163,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "true"
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_hardcore_mode_enable = "false""""))
         assertFalse(patched.contains("""cheevos_hardcore_mode_enable = "true""""))
@@ -176,7 +176,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "false"
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_custom_host = "$proxyAddress""""))
     }
@@ -188,14 +188,14 @@ class RetroArchCfgPatcherTest {
             cheevos_custom_host = ""
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_hardcore_mode_enable = "false""""))
     }
 
     @Test
     fun buildPatchedContent_bothMissing() {
-        val patched = buildPatchedContent("""cheevos_enable = "true"""", proxyAddress)
+        val patched = buildPatchedContent("""cheevos_enable = "true"""", proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_custom_host = "$proxyAddress""""))
         assertTrue(patched.contains("""cheevos_hardcore_mode_enable = "false""""))
@@ -211,7 +211,7 @@ class RetroArchCfgPatcherTest {
             input_autodetect_enable = "true"
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("video_fullscreen"))
         assertTrue(patched.contains("audio_driver"))
@@ -225,12 +225,12 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "false"
         """.trimIndent()
 
-        assertEquals(cfg, buildPatchedContent(cfg, proxyAddress))
+        assertEquals(cfg, buildPatchedContent(cfg, proxyAddress, forceCasual = true))
     }
 
     @Test
     fun buildPatchedContent_replacesExistingNonEmptyHost() {
-        val patched = buildPatchedContent("""cheevos_custom_host = "old.host.com:9999"""", proxyAddress)
+        val patched = buildPatchedContent("""cheevos_custom_host = "old.host.com:9999"""", proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""cheevos_custom_host = "$proxyAddress""""))
         assertFalse(patched.contains("old.host.com"))
@@ -240,7 +240,7 @@ class RetroArchCfgPatcherTest {
     fun buildPatchedContent_preservesLeadingWhitespace() {
         val cfg = "  cheevos_custom_host = \"\"\n  cheevos_hardcore_mode_enable = \"true\""
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(patched.contains("""  cheevos_custom_host = "$proxyAddress""""))
         assertTrue(patched.contains("""  cheevos_hardcore_mode_enable = "false""""))
@@ -372,7 +372,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "false"
         """.trimIndent()
 
-        val patched = buildPatchedContent(original, proxyAddress)
+        val patched = buildPatchedContent(original, proxyAddress, forceCasual = true)
         val reverted = buildRevertedContent(patched, restoreHardcore = false)
 
         assertEquals(original, reverted)
@@ -385,7 +385,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "true"
         """.trimIndent()
 
-        val patched = buildPatchedContent(original, proxyAddress)
+        val patched = buildPatchedContent(original, proxyAddress, forceCasual = true)
         val reverted = buildRevertedContent(patched, restoreHardcore = true)
 
         assertFalse(patched.contains("""cheevos_hardcore_mode_enable = "true""""))
@@ -400,7 +400,7 @@ class RetroArchCfgPatcherTest {
             cheevos_hardcore_mode_enable = "false"
         """.trimIndent()
 
-        val patched = buildPatchedContent(cfg, proxyAddress)
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = true)
 
         assertTrue(isPatchedContent(patched, proxyAddress))
     }
@@ -417,4 +417,13 @@ class RetroArchCfgPatcherTest {
         assertFalse(isPatchedContent(reverted, proxyAddress))
     }
 
+    @Test
+    fun startedOnline_setsHostAndKeepsHardcoreThroughTheRevert() {
+        val cfg = "cheevos_custom_host = \"\"\ncheevos_hardcore_mode_enable = \"true\"\n"
+        val patched = buildPatchedContent(cfg, proxyAddress, forceCasual = false)
+
+        assertTrue(patched.contains("cheevos_custom_host = \"$proxyAddress\""))
+        assertTrue(patched.contains("cheevos_hardcore_mode_enable = \"true\""))
+        assertEquals(cfg, buildRevertedContent(patched, restoreHardcore = false))
+    }
 }

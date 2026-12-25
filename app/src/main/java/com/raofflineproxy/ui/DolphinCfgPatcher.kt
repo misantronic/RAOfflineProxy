@@ -14,6 +14,7 @@ import com.raofflineproxy.proxy.LoginCredentials
 import com.raofflineproxy.proxyBase
 import com.raofflineproxy.proxyPort
 import com.raofflineproxy.proxyValue
+import com.raofflineproxy.service.CasualStart
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -202,8 +203,9 @@ private fun combineDolphinResults(results: List<ConfigPatchResult>): ConfigPatch
 fun patchDolphinCfg(
     context: Context,
     treeUri: Uri?,
-    storedCredentials: LoginCredentials? = null
+    storedCredentials: LoginCredentials?
 ): ConfigPatchResult {
+    val forceCasual = CasualStart.isForced
     if (!isDolphinInstalled(context)) {
         Log.i(TAG, "patch: Dolphin not installed")
         return ConfigPatchResult(success = true, message = "Dolphin not installed.", skippedNotInstalled = true)
@@ -223,13 +225,14 @@ fun patchDolphinCfg(
         )
     }
 
-    Log.i(TAG, "patch: starting treeUri=$treeUri proxy=${proxyValue(context)}")
+    Log.i(TAG, "patch: starting treeUri=$treeUri proxy=${proxyValue(context)} forceCasual=$forceCasual")
 
     val transform: (String) -> String = {
         buildPatchedDolphinContent(
             content = it,
             proxyAddress = proxyValue(context),
-            storedCredentials = storedCredentials
+            storedCredentials = storedCredentials,
+            forceCasual = forceCasual
         )
     }
     val fileResult = applyDolphinTransform(
@@ -237,12 +240,12 @@ fun patchDolphinCfg(
         treeUri = treeUri,
         transform = transform,
         strings = DOLPHIN_PATCH_STRINGS,
-        detectHardcore = true,
+        detectHardcore = forceCasual,
         ensureBackup = true
     )
     val globalResult = if (broadcastResult != null) combineDolphinResults(listOf(broadcastResult, fileResult)) else fileResult
 
-    if (!globalResult.success) {
+    if (!globalResult.success || !forceCasual) {
         return globalResult
     }
 
@@ -786,11 +789,12 @@ internal fun buildDolphinCredentialsRestoredContent(
 internal fun buildPatchedDolphinContent(
     content: String,
     proxyAddress: String,
-    storedCredentials: LoginCredentials? = null
+    storedCredentials: LoginCredentials? = null,
+    forceCasual: Boolean
 ): String =
     updateDolphinAchievementsSection(content) {
         put("HostUrl", proxyAddress)
-        put("HardcoreEnabled", "False")
+        if (forceCasual) put("HardcoreEnabled", "False")
         dolphinCredentialRestoreFields(content, proxyAddress, storedCredentials)
             .forEach { (key, value) -> put(key, value) }
     }
@@ -798,7 +802,7 @@ internal fun buildPatchedDolphinContent(
 internal fun buildRevertedDolphinContent(content: String, restoreHardcore: Boolean = false): String =
     updateDolphinAchievementsSection(content) {
         put("HostUrl", "")
-        put("HardcoreEnabled", if (restoreHardcore) "True" else "False")
+        if (restoreHardcore) put("HardcoreEnabled", "True")
     }
 
 internal fun buildPatchedDolphinGameSettingsContent(content: String): DolphinGameSettingsUpdate? {

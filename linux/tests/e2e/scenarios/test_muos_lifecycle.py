@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from linux.tests.e2e.scenarios._hardcore_common import OnlineHardcoreChecks
 from linux.tests.e2e.scenarios._usage_stats_common import UsageStatsChecks
 
 USER = "testuser"
@@ -101,7 +102,7 @@ class TestProxyLifecycle:
         assert installed.cli.service_running()
 
         cfg = installed.container.read_file(installed.device.retroarch_cfg)
-        assert cfg_value(cfg, HARDCORE_KEY) == "false"
+        assert cfg_value(cfg, HARDCORE_KEY) == "true"
         assert cfg_value(cfg, CUSTOM_HOST_KEY) == installed.device.proxy_value
 
     def test_stop_proxy_reverts_and_restores_hardcore(self, installed):
@@ -129,7 +130,8 @@ class TestCheevosAppendConfig:
     """muOS passes retroarch.cheevos.cfg to RetroArch as --appendconfig, so a proxy
     host left behind there outranks the reverted retroarch.cfg (issue #132)."""
 
-    def test_start_patches_the_appendconfig(self, installed):
+    def test_offline_start_patches_the_appendconfig(self, installed):
+        installed.go_offline()
         installed.cli.run("start-proxy", check=True)
         cfg = installed.container.read_file(CHEEVOS_CFG)
         assert cfg_value(cfg, CUSTOM_HOST_KEY) == installed.device.proxy_value
@@ -248,19 +250,8 @@ class TestCaching:
         assert installed.cli.cached_game_count() == 1
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
-        installed.cli.run("start-proxy", check=True)
-        installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
-        installed.ra.clear_journal()
-
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
-        assert all(
-            entry.get("params", {}).get("h") != "1" for entry in installed.ra.journal()
-        )
-        assert installed.ra.violations() == []
+class TestOnlineHardcore(OnlineHardcoreChecks):
+    pass
 
 
 class TestOfflineAwardCycle:

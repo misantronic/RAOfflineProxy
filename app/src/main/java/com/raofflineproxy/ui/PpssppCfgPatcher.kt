@@ -12,6 +12,7 @@ import com.raofflineproxy.R
 import com.raofflineproxy.proxyBase
 import com.raofflineproxy.proxyPort
 import com.raofflineproxy.proxyValue
+import com.raofflineproxy.service.CasualStart
 import java.io.File
 
 internal const val PPSSPP_PSP_DIR = "PSP"
@@ -65,6 +66,7 @@ internal fun isPpssppInstalled(context: Context): Boolean =
     resolveInstalledPackage(context, Emulator.Ppsspp.packageCandidates) != null
 
 fun patchPpssppCfg(context: Context, treeUri: Uri?): ConfigPatchResult {
+    val forceCasual = CasualStart.isForced
     if (!isPpssppInstalled(context)) {
         return ConfigPatchResult(success = true, message = "PPSSPP not installed.", skippedNotInstalled = true)
     }
@@ -74,10 +76,10 @@ fun patchPpssppCfg(context: Context, treeUri: Uri?): ConfigPatchResult {
     return applyPpssppTransform(
         context = context,
         treeUri = treeUri,
-        transform = { buildPatchedPpssppContent(it, proxyValue(context)) },
+        transform = { buildPatchedPpssppContent(it, proxyValue(context), forceCasual) },
         strings = PPSSPP_PATCH_STRINGS,
         extractCredentials = true,
-        detectHardcore = true
+        detectHardcore = forceCasual
     )
 }
 
@@ -130,16 +132,16 @@ internal fun supportsPpssppBroadcastOverride(context: Context): Boolean {
         && resolvesPpssppBroadcast(context, packageName, PPSSPP_CLEAR_HOST_OVERRIDE_ACTION)
 }
 
-internal fun buildPatchedPpssppContent(content: String, proxyAddress: String): String =
+internal fun buildPatchedPpssppContent(content: String, proxyAddress: String, forceCasual: Boolean): String =
     updatePpssppAchievementsSection(content) {
         put("AchievementsHost", proxyAddress)
-        put("AchievementsChallengeMode", "False")
+        if (forceCasual) put("AchievementsChallengeMode", "False")
     }
 
 internal fun buildRevertedPpssppContent(content: String, restoreHardcore: Boolean = false): String =
     updatePpssppAchievementsSection(content) {
         put("AchievementsHost", "")
-        put("AchievementsChallengeMode", if (restoreHardcore) "True" else "False")
+        if (restoreHardcore) put("AchievementsChallengeMode", "True")
     }
 
 internal fun isPpssppPatchedContent(content: String, proxyAddress: String): Boolean =

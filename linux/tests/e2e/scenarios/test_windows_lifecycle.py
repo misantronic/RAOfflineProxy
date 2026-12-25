@@ -359,11 +359,11 @@ class TestProxyLifecycle:
 
         cfg = installed.retroarch_cfg.read_text()
         assert cfg_value(cfg, "cheevos_custom_host") == f"127.0.0.1:{PROXY_PORT}"
-        assert cfg_value(cfg, "cheevos_hardcore_mode_enable") == "false"
+        assert cfg_value(cfg, "cheevos_hardcore_mode_enable") == "true"
         assert f"HostUrl = 127.0.0.1:{PROXY_PORT}" in installed.dolphin_ini.read_text()
         pcsx2 = installed.pcsx2_ini.read_text()
         assert f"Host = 127.0.0.1:{PROXY_PORT}" in pcsx2
-        assert "ChallengeMode = false" in pcsx2  # PCSX2's hardcore, which the proxy doesn't do
+        assert "ChallengeMode = true" in pcsx2  # PCSX2's hardcore, left alone by an online start
 
     def test_stop_proxy_restores_configs_byte_for_byte(self, installed):
         retroarch_before = installed.retroarch_cfg.read_bytes()
@@ -491,14 +491,17 @@ class TestCaching:
         assert installed.count("cached-games-count") == 1
 
 
-class TestHardcoreIsRefused:
-    def test_hardcore_award_is_rejected_and_never_forwarded(self, installed):
+class TestOnlineHardcore:
+    def test_online_hardcore_goes_out_verbatim(self, installed):
         installed.cli("start-proxy", check=True)
         installed.emulator.boot_sequence(USER, TOKEN, MSLUG_HASH)
+        installed.emulator.start_session(USER, TOKEN, MSLUG_GAME_ID, hardcore=1, rom_hash=MSLUG_HASH)
         installed.ra.clear_journal()
-        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1)
-        assert status == 403
-        assert payload["Error"] == "hardcore_not_supported"
+        status, payload = installed.emulator.award(USER, TOKEN, 22001, hardcore=1, rom_hash=MSLUG_HASH)
+        assert status == 200 and payload["Success"] is True
+        award = installed.ra.journal("awardachievement")[-1]
+        assert award["params"]["h"] == "1"
+        assert award["userAgent"] == WINDOWS_UA
         assert installed.ra.violations() == []
 
 

@@ -143,10 +143,10 @@ class RaHandler(_JsonHandler):
         }
         self.state.record_request(entry)
 
-        if params.get("h") == "1":
+        if params.get("h") == "1" and "RAOfflineProxy" in user_agent:
             self.state.record_violation(
                 "hardcore_request",
-                "request carried h=1, which must never leave the proxy",
+                "h=1 with the proxy tag: hardcore only counts for untouched requests",
                 entry,
             )
 

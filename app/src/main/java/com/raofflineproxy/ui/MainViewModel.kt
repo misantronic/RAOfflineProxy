@@ -94,6 +94,7 @@ import com.raofflineproxy.proxy.WARNING_ACHIEVEMENT_ID
 import com.raofflineproxy.proxy.RC_ACHIEVEMENT_FLAG_CORE
 import com.raofflineproxy.proxy.SmartCacheEmulator
 import com.raofflineproxy.service.BulkRunWakeLock
+import com.raofflineproxy.service.CasualStart
 import com.raofflineproxy.service.ProxyService
 import com.raofflineproxy.update.AppUpdateChecker
 import com.raofflineproxy.update.AppUpdateInfo
@@ -959,6 +960,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     pendingProxyStart = false
                     return@launch
                 }
+
+                withContext(Dispatchers.IO) { CasualStart.decide(app) }
 
                 if (loadWirelessDebuggingEnabled()) {
                     if (!skipAdbPatch && startAdbPatchIfNeeded(emulatorSupport)) return@launch

@@ -33,6 +33,7 @@ from .emulators.duckstation_cfg import (
 )
 from .emulators.flycast_cfg import patch_flycast_cfg, revert_flycast_cfg, store_flycast_previous
 from .emulators.pcsx2_cfg import patch_pcsx2_ini, revert_pcsx2_ini, store_pcsx2_previous
+from .casual_start import with_casual_decision
 from .config import (
     APP_VERSION,
     CONFIG_DIR,
@@ -85,7 +86,7 @@ from .smart_cache import (
     should_offer_smart_cache,
     smart_cache_paths,
 )
-from .state import load_patch_state, save_patch_state
+from .state import carry_previous_values, load_patch_state, save_patch_state
 from .storage import Storage, current_millis
 from . import storage_corruption
 from .update import update_status
@@ -376,15 +377,18 @@ def start_proxy_inline() -> bool:
     config_data, cfg_path = runtime_config()
     remove_stale_hook()
     start_service_process(config_data)
+    saved = load_patch_state() or {}
+    config_data = with_casual_decision(config_data)
     patch_result = patch_retroarch_cfg(cfg_path, config_data)
     enforce_patched_cfg(cfg_path, config_data)
-    batocera = patch_batocera_conf(config_data)
-    ppsspp = patch_ppsspp_ini(config_data)
-    dolphin = patch_dolphin_ini(config_data)
-    pcsx2 = patch_pcsx2_ini(config_data)
-    duckstation = patch_duckstation_ini(config_data)
-    flycast = patch_flycast_cfg(config_data)
+    batocera = patch_batocera_conf(config_data, saved.get("batocera_previous"))
+    ppsspp = patch_ppsspp_ini(config_data, saved.get("ppsspp_previous"))
+    dolphin = patch_dolphin_ini(config_data, saved.get("dolphin_previous"))
+    pcsx2 = patch_pcsx2_ini(config_data, saved.get("pcsx2_previous"))
+    duckstation = patch_duckstation_ini(config_data, saved.get("duckstation_previous"))
+    flycast = patch_flycast_cfg(config_data, saved.get("flycast_previous"))
     patch_state = load_patch_state() or {}
+    carry_previous_values(saved, patch_state)
     store_batocera_previous(patch_state, batocera)
     store_ppsspp_previous(patch_state, ppsspp)
     store_dolphin_previous(patch_state, dolphin)

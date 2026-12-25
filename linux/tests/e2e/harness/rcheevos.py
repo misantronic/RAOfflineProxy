@@ -30,6 +30,10 @@ CLIENT_PATH = "/opt/rcheevos.py"
 DEFAULT_UA = "RetroArch/1.21.0 (Linux)"
 
 
+def _hash_param(rom_hash: str) -> str:
+    return "&m=%s" % rom_hash if rom_hash else ""
+
+
 class Emulator:
     """Replays the rcheevos request sequence against the proxy port.
 
@@ -63,18 +67,23 @@ class Emulator:
     def patch(self, user: str, token: str, game_id: int) -> tuple:
         return self.request("r=patch&u=%s&t=%s&g=%d" % (user, token, game_id))
 
-    def start_session(self, user: str, token: str, game_id: int) -> tuple:
+    def start_session(
+        self, user: str, token: str, game_id: int, hardcore: int = 0, rom_hash: str = ""
+    ) -> tuple:
         return self.request(
-            "r=startsession&u=%s&t=%s&g=%d&h=0" % (user, token, game_id)
+            "r=startsession&u=%s&t=%s&g=%d&h=%d%s"
+            % (user, token, game_id, hardcore, _hash_param(rom_hash))
         )
 
     def unlocks(self, user: str, token: str, game_id: int) -> tuple:
         return self.request("r=unlocks&u=%s&t=%s&g=%d&h=0" % (user, token, game_id))
 
-    def award(self, user: str, token: str, achievement_id: int, hardcore: int = 0) -> tuple:
+    def award(
+        self, user: str, token: str, achievement_id: int, hardcore: int = 0, rom_hash: str = ""
+    ) -> tuple:
         return self.request(
-            "r=awardachievement&u=%s&t=%s&a=%d&h=%d"
-            % (user, token, achievement_id, hardcore)
+            "r=awardachievement&u=%s&t=%s&a=%d&h=%d%s"
+            % (user, token, achievement_id, hardcore, _hash_param(rom_hash))
         )
 
     def boot_sequence(self, user: str, token: str, rom_hash: str) -> dict:

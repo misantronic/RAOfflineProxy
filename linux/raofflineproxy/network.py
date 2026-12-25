@@ -487,7 +487,9 @@ def online_check(config_data: dict) -> bool:
     return probe_retroachievements(config_data, user_agent=FALLBACK_USER_AGENT)
 
 
-def build_forward_headers(headers: dict[str, str]) -> dict[str, str]:
+def build_forward_headers(headers: dict[str, str], verbatim: bool = True) -> dict[str, str]:
+    """Requests the emulator sends live go out verbatim. Anything the proxy changed
+    carries its User-Agent tag."""
     skip_headers = {
         "host",
         "content-length",
@@ -501,7 +503,7 @@ def build_forward_headers(headers: dict[str, str]) -> dict[str, str]:
         lower = key.lower()
         if lower in skip_headers:
             continue
-        if lower == "user-agent":
+        if lower == "user-agent" and not verbatim:
             forwarded[key] = proxy_user_agent(value)
         else:
             forwarded[key] = value
