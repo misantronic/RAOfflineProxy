@@ -116,18 +116,34 @@ class Ui:
             time.sleep(2.0)
             again = self.wait_for_attribute(name, value, timeout=5)
             if again.get("bounds") == node.get("bounds"):
-                return again
+                if not self._is_clipped(again):
+                    return again
+                self._swipe(3 / 4, 1 / 2)
             node = again
-        raise UiNotFound("view with %s=%r never stopped moving" % (name, value))
+        raise UiNotFound("view with %s=%r never stopped moving on screen" % (name, value))
+
+    @staticmethod
+    def _is_clipped(node: dict) -> bool:
+        """A row just below its list is dumped with its bottom above its top. A tap on it would
+        land on the navigation bar."""
+        match = BOUNDS.match(node.get("bounds", ""))
+        if match is None:
+            return False
+        _left, top, _right, bottom = (int(value) for value in match.groups())
+        return bottom <= top
 
     def swipe_up(self) -> None:
+        self._swipe(5 / 6, 1 / 5)
+
+    def _swipe(self, start: float, end: float) -> None:
+        """Drags the middle of the screen between two heights, given as fractions from the top."""
         root = self.dump()
         bounds = None if root is None else BOUNDS.match(root[0].get("bounds", ""))
         if bounds is None:
             return
         _left, _top, right, bottom = (int(value) for value in bounds.groups())
         self.adb.shell(
-            "input swipe %d %d %d %d 1000" % (right // 2, bottom * 5 // 6, right // 2, bottom // 5)
+            "input swipe %d %d %d %d 1000" % (right // 2, bottom * start, right // 2, bottom * end)
         )
 
     def scroll_to(self, resource_id: str, swipes: int = 8) -> dict:
