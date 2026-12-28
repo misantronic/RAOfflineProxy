@@ -118,8 +118,10 @@ internal suspend fun CacheEntrySummary.withResponseBody(cacheDao: CacheDao): Cac
             val chunk = cacheDao.getResponseBodyChunkById(id, sqliteOffset, RESPONSE_BODY_CHUNK_SIZE)
                 ?: return null
             append(chunk)
-            if (chunk.length < RESPONSE_BODY_CHUNK_SIZE) break
-            sqliteOffset += chunk.length
+            // SQLite counts code points, while String.length counts an emoji as two.
+            val chunkCodePoints = chunk.codePointCount(0, chunk.length)
+            if (chunkCodePoints < RESPONSE_BODY_CHUNK_SIZE) break
+            sqliteOffset += chunkCodePoints
         }
     }
     return toCacheEntry(responseBody)
