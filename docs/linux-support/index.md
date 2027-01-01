@@ -37,7 +37,7 @@ It is currently compatible with [Onion V4.4.0-beta-20260120](https://github.com/
 
 == muOS
 
-It is currently compatible with [MustardOS 2601.1 Funky Jacaranda](https://muos.dev/release/current/2601_1).
+It is currently compatible with [MustardOS 2601.1 Funky Jacaranda](https://muos.dev/release/archive/2601_1) up to [2612 Supernova](https://muos.dev/release/current/2612). 2612 needs a RAOfflineProxy version newer than 3.3.0-alpha1.
 
 The muOS target ships as a `.muxapp` package installed through Archive Manager and runs the same SDL menu used on the other Linux targets.
 

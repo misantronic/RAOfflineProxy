@@ -8,7 +8,10 @@
 APP_BIN="raofflineproxy"
 SETUP_APP "$APP_BIN" ""
 
-SETUP_STAGE_OVERLAY
+# Removed in muOS 2612.
+if command -v SETUP_STAGE_OVERLAY >/dev/null 2>&1; then
+    SETUP_STAGE_OVERLAY
+fi
 
 # -----------------------------------------------------------------------------
 

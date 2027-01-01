@@ -10,6 +10,10 @@
 # The shared pygame.libs/ (SDL2, libjpeg, etc.) are identical between wheels,
 # so only one copy is kept.
 #
+# muOS 2612 ships Python 3.15, which pygame has no wheels for. Its fork
+# pygame-ce does, but the pure Python files of both differ, so it goes into its
+# own vendor/pygame-ce directory and launch.sh picks the matching one.
+#
 # Usage:
 #   linux/muos/fetch_vendor.sh
 
@@ -22,6 +26,8 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 
 PYGAME_VERSION="2.6.1"
 PYTHON_VERSIONS=("311" "312")
+PYGAME_CE_VERSION="2.5.9"
+PYGAME_CE_PYTHON_VERSION="315"
 
 echo "Fetching pygame ${PYGAME_VERSION} vendor (aarch64, cp311 + cp312)..."
 
@@ -44,6 +50,23 @@ for PYVER in "${PYTHON_VERSIONS[@]}"; do
         -d "${TMP_DIR}/extracted_${PYVER}"
 done
 
+echo "Fetching pygame-ce ${PYGAME_CE_VERSION} vendor (aarch64, cp${PYGAME_CE_PYTHON_VERSION})..."
+mkdir -p "${TMP_DIR}/extracted_ce"
+pip3 download "pygame-ce==${PYGAME_CE_VERSION}" \
+    --platform "manylinux_2_17_aarch64" \
+    --python-version "${PYGAME_CE_PYTHON_VERSION}" \
+    --implementation cp \
+    --abi "cp${PYGAME_CE_PYTHON_VERSION}" \
+    --only-binary :all: \
+    --no-deps \
+    -d "${TMP_DIR}" \
+    -q
+unzip -q "${TMP_DIR}/pygame_ce-${PYGAME_CE_VERSION}-cp${PYGAME_CE_PYTHON_VERSION}-"*aarch64.whl \
+    "pygame/*" "pygame_ce.libs/*" -d "${TMP_DIR}/extracted_ce"
+rm -rf "${TMP_DIR}/extracted_ce/pygame/docs" \
+    "${TMP_DIR}/extracted_ce/pygame/examples" \
+    "${TMP_DIR}/extracted_ce/pygame/tests"
+
 echo "Assembling vendor directory..."
 
 # Start fresh
@@ -62,8 +85,12 @@ find "${TMP_DIR}/extracted_312/pygame" -name "*.cpython-312-aarch64-linux-gnu.so
     cp "${src}" "${dest_dir}/"
 done
 
+# Each extension's RPATH is $ORIGIN/../pygame_ce.libs, so both stay side by side.
+mv "${TMP_DIR}/extracted_ce" "${VENDOR_DIR}/pygame-ce"
+
 echo ""
 echo "Done. vendor/pygame now contains:"
 echo "  $(find "${VENDOR_DIR}/pygame" -name "*.cpython-311-aarch64-linux-gnu.so" | wc -l | tr -d ' ') cpython-311 extensions"
 echo "  $(find "${VENDOR_DIR}/pygame" -name "*.cpython-312-aarch64-linux-gnu.so" | wc -l | tr -d ' ') cpython-312 extensions"
 echo "  $(ls "${VENDOR_DIR}/pygame.libs" | wc -l | tr -d ' ') shared libraries in pygame.libs/"
+echo "  $(find "${VENDOR_DIR}/pygame-ce" -name "*.cpython-${PYGAME_CE_PYTHON_VERSION}-aarch64-linux-gnu.so" | wc -l | tr -d ' ') cpython-${PYGAME_CE_PYTHON_VERSION} extensions in pygame-ce/"

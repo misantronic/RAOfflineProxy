@@ -1,12 +1,16 @@
-FROM arm64v8/debian:bookworm-slim
+ARG BASE_IMAGE=arm64v8/debian:bookworm-slim
+FROM ${BASE_IMAGE}
+ARG FIRMWARE=2606
 
-# muOS ships CPython 3.11 and the bundle vendors cpython-311/312 pygame
-# extension modules, so bookworm is the matching Debian release. Its launcher
-# calls /usr/bin/python, which Debian does not provide.
+# Up to 2606 muOS ships CPython 3.11, so bookworm is the matching Debian release,
+# and a /usr/bin/python that Debian does not provide. 2612 ships CPython 3.15 as
+# python3 only (the base image is python:3.15 then).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        bash busybox python3 procps curl iproute2 unzip util-linux ca-certificates \
+        bash busybox $([ "$FIRMWARE" = 2612 ] || echo python3) procps curl iproute2 unzip util-linux ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && ln -sf /usr/bin/python3 /usr/bin/python
+    && if [ "$FIRMWARE" = 2612 ]; then \
+         ln -sf /usr/local/bin/python3 /usr/bin/python3 && rm -f /usr/local/bin/python; \
+       else ln -sf /usr/bin/python3 /usr/bin/python; fi
 
 RUN mkdir -p /opt/busybox-bin \
     && for applet in base64 tar awk sed grep cut tr head tail wc find xargs; do \
@@ -39,6 +43,21 @@ RUN mkdir -p \
     && printf '#!/bin/sh\nSETUP_APP() { :; }\nSETUP_STAGE_OVERLAY() { :; }\nFRONTEND() { :; }\n' \
        > /opt/muos/script/var/func.sh \
     && chmod +x /opt/muos/script/mux/frontend.sh
+
+# 2612 dropped the stage overlay, replaced init/ with hook/<event>/ and moved SDL2
+# into a library pack only LD_LIBRARY_PATH leads to. The frontend stub records what
+# it was started with.
+RUN if [ "$FIRMWARE" = 2612 ]; then \
+        apt-get update && apt-get install -y --no-install-recommends libsdl2-2.0-0 \
+        && rm -rf /var/lib/apt/lists/* \
+        && mkdir -p /run/libpack-lib /run/muos/storage/hook/startup \
+        && mv /usr/lib/aarch64-linux-gnu/libSDL2-2.0.so* /run/libpack-lib/ \
+        && rmdir /run/muos/storage/init \
+        && printf '#!/bin/sh\nSETUP_APP() { :; }\nFRONTEND() { :; }\n' \
+           > /opt/muos/script/var/func.sh \
+        && printf '#!/bin/sh\nprintf "%%s|%%s|%%s\\n" "$1" "${LD_LIBRARY_PATH-}" "${LD_PRELOAD-}${PYTHONPATH-}${PYTHONSAFEPATH-}${MALLOC_ARENA_MAX-}" >>/tmp/frontend.log\nsleep 3\n' \
+           > /opt/muos/script/mux/frontend.sh; \
+    fi
 
 COPY rootfs/muos/retroarch.cfg /opt/muos/share/info/config/retroarch.cfg
 # muOS launches RetroArch with this file as --appendconfig, so it outranks

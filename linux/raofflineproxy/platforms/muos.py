@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import os
 import subprocess
 from pathlib import Path
 
@@ -8,10 +10,17 @@ from .base import Platform, existing_dir, hardware_device_label, read_stripped
 MARKER_PATH = Path("/opt/muos/script/archive")
 
 INIT_DIR = Path("/run/muos/storage/init")
+# muOS 2612 replaced the init folder with one folder per event and ignores the old one.
+HOOK_STARTUP_DIR = Path("/run/muos/storage/hook/startup")
 APP_DIR = Path("/run/muos/storage/application/RAOfflineProxy")
 RETROARCH_CFG = Path("/opt/muos/share/info/config/retroarch.cfg")
 USER_INIT_CONFIG = Path("/opt/muos/config/settings/advanced/user_init")
 STARTUP_SCRIPT = INIT_DIR / "raofflineproxy.sh"
+HOOK_STARTUP_SCRIPT = HOOK_STARTUP_DIR / "raofflineproxy.sh"
+SYSTEM_LIBRARY_PATH_ENV = "RAOFFLINEPROXY_SYSTEM_LD_LIBRARY_PATH"
+# What launch.sh sets for this app alone. Every game and app opened later inherits the
+# frontend's environment, and PYTHONSAFEPATH alone breaks Python apps such as PortMaster.
+APP_ONLY_ENV = ("LD_PRELOAD", "PYTHONPATH", "PYTHONSAFEPATH", "MALLOC_ARENA_MAX")
 ROMS_ROOT = Path("/mnt/mmc/ROMS")
 LAUNCHER = APP_DIR / "launch.sh"
 HISTORY_DIR = Path("/run/muos/storage/info/history")
@@ -77,6 +86,27 @@ def boot_hook_script(launcher: str) -> str:
     )
 
 
+def preloaded_sdl_revision() -> str | None:
+    """Names the SDL2 build loaded ahead of the bundled one, None when there is none."""
+    try:
+        get_revision = ctypes.CDLL(None).SDL_GetRevision
+    except (AttributeError, OSError, TypeError):
+        return None
+    get_revision.restype = ctypes.c_char_p
+    return (get_revision() or b"").decode("utf-8", errors="replace")
+
+
+def frontend_env() -> dict[str, str]:
+    """This process's environment without what launch.sh set for the app."""
+    env = {name: value for name, value in os.environ.items() if name not in APP_ONLY_ENV}
+    system_library_path = env.pop(SYSTEM_LIBRARY_PATH_ENV, None)
+    if system_library_path:
+        env["LD_LIBRARY_PATH"] = system_library_path
+    elif system_library_path is not None:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 class MuosPlatform(Platform):
     id = "muos"
     name = "muOS"
@@ -91,14 +121,24 @@ class MuosPlatform(Platform):
         return MARKER_PATH.exists()
 
     def startup_script(self) -> Path | None:
-        return STARTUP_SCRIPT
+        return HOOK_STARTUP_SCRIPT if HOOK_STARTUP_DIR.is_dir() else STARTUP_SCRIPT
+
+    def remove_stale_files(self) -> None:
+        if HOOK_STARTUP_DIR.is_dir():
+            STARTUP_SCRIPT.unlink(missing_ok=True)
+
+    def open_display(self, pygame, log):
+        # Only this process needs muOS's SDL2 in front of the bundled one, not the
+        # proxy service or the frontend it starts.
+        preload = os.environ.pop("LD_PRELOAD", None)
+        log(f"sdl preload={preload} revision={preloaded_sdl_revision()}")
+        return None
 
     def config_dir(self) -> Path | None:
         return APP_DIR / "data"
 
     def retroarch_cfg_candidates(self, config_dir: Path) -> tuple[Path, ...]:
         return (RETROARCH_CFG,)
-
 
     def preferred_rom_root(self, config_data: dict) -> Path | None:
         return existing_dir(ROMS_ROOT)
@@ -134,6 +174,7 @@ class MuosPlatform(Platform):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=frontend_env(),
         )
 
     def alternate_rom_root(self) -> Path | None:

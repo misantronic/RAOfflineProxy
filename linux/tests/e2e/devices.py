@@ -134,12 +134,15 @@ ROCKNIX = Device(
     ),
 )
 
+MUOS_BUNDLE_SCRIPT = "linux/muos/build_bundle.sh"
+MUOS_INSTALLER_GLOB = "linux/muos/dist/RAOfflineProxy-muOS-v*.muxapp"
+
 MUOS = Device(
     name="muos",
     platform="linux/arm64",
     dockerfile="rootfs/Dockerfile.muos",
-    bundle_script="linux/muos/build_bundle.sh",
-    installer_glob="linux/muos/dist/RAOfflineProxy-muOS-v*.muxapp",
+    bundle_script=MUOS_BUNDLE_SCRIPT,
+    installer_glob=MUOS_INSTALLER_GLOB,
     # .muxapp is a zip that muOS's Archive Manager unpacks into application/.
     install_mode="muxapp",
     install_dest="/run/muos/storage/application",
@@ -162,6 +165,38 @@ MUOS = Device(
         "/run/muos/storage/init/raofflineproxy.sh",
     ),
 )
+
+# The same bundle on muOS 2612: Python 3.15 without a plain `python`, hook/startup
+# instead of init/, and no stage overlay that preloads muOS's SDL2.
+MUOS2612 = Device(
+    name="muos2612",
+    platform="linux/arm64",
+    dockerfile="rootfs/Dockerfile.muos",
+    build_args={
+        "BASE_IMAGE": "python:3.15-slim-bookworm",
+        "FIRMWARE": "2612",
+    },
+    bundle_script=MUOS_BUNDLE_SCRIPT,
+    installer_glob=MUOS_INSTALLER_GLOB,
+    install_mode="muxapp",
+    install_dest="/run/muos/storage/application",
+    base_dir="/run/muos/storage/application/RAOfflineProxy",
+    bin_path="/run/muos/storage/application/RAOfflineProxy/launch.sh",
+    uninstall_path="/run/muos/storage/application/RAOfflineProxy/uninstall.sh",
+    config_dir="/run/muos/storage/application/RAOfflineProxy/data",
+    retroarch_cfg="/opt/muos/share/info/config/retroarch.cfg",
+    batocera_conf=None,
+    ppsspp_ini=None,
+    dolphin_ini=None,
+    boot_hook="/run/muos/storage/hook/startup/raofflineproxy.sh",
+    tools_entry=None,
+    rom_dir="/mnt/mmc/ROMS/snes",
+    residue_paths=(
+        "/run/muos/storage/application/RAOfflineProxy",
+        "/run/muos/storage/hook/startup/raofflineproxy.sh",
+    ),
+)
+
 
 def _miyoo(
     name: str,
@@ -265,5 +300,5 @@ DARKOS = Device(
 
 DEVICES = {
     device.name: device
-    for device in (KNULLI, ROCKNIX, MUOS, ONION, SPRUCE, ALLIUM, DARKOS)
+    for device in (KNULLI, ROCKNIX, MUOS, MUOS2612, ONION, SPRUCE, ALLIUM, DARKOS)
 }

@@ -58,6 +58,57 @@ class CurrentPlatformTests(unittest.TestCase):
         self.assertEqual({module.PLATFORM for module in modules}, set(platforms.PLATFORMS))
 
 
+class MuosFirmwareTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.hook_dir = Path(temp_dir.name) / "hook" / "startup"
+        self.old_script = Path(temp_dir.name) / "init" / "raofflineproxy.sh"
+        self.new_script = self.hook_dir / "raofflineproxy.sh"
+        for name, value in (
+            ("HOOK_STARTUP_DIR", self.hook_dir),
+            ("HOOK_STARTUP_SCRIPT", self.new_script),
+            ("STARTUP_SCRIPT", self.old_script),
+        ):
+            patcher = patch.object(muos, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_boot_hook_goes_to_init_up_to_2606(self) -> None:
+        self.assertEqual(muos.PLATFORM.startup_script(), self.old_script)
+
+    def test_boot_hook_goes_to_the_startup_hooks_on_2612(self) -> None:
+        self.hook_dir.mkdir(parents=True)
+        self.assertEqual(muos.PLATFORM.startup_script(), self.new_script)
+
+    def test_old_boot_hook_is_removed_only_on_2612(self) -> None:
+        self.old_script.parent.mkdir(parents=True)
+        self.old_script.touch()
+        muos.PLATFORM.remove_stale_files()
+        self.assertTrue(self.old_script.exists())
+
+        self.hook_dir.mkdir(parents=True)
+        muos.PLATFORM.remove_stale_files()
+        self.assertFalse(self.old_script.exists())
+
+    def test_frontend_gets_the_system_library_path_back(self) -> None:
+        menu_env = {
+            "LD_PRELOAD": "libSDL2-2.0.so.0",
+            "LD_LIBRARY_PATH": "/app/pygame.libs:/run/libpack-lib",
+            "PYTHONPATH": "/app",
+            "PYTHONSAFEPATH": "1",
+            "MALLOC_ARENA_MAX": "2",
+            muos.SYSTEM_LIBRARY_PATH_ENV: "/run/libpack-lib",
+        }
+        with patch.dict("os.environ", menu_env, clear=True):
+            self.assertEqual(muos.frontend_env(), {"LD_LIBRARY_PATH": "/run/libpack-lib"})
+
+    def test_frontend_gets_no_library_path_where_the_system_had_none(self) -> None:
+        menu_env = {"LD_LIBRARY_PATH": "/app/pygame.libs", muos.SYSTEM_LIBRARY_PATH_ENV: ""}
+        with patch.dict("os.environ", menu_env, clear=True):
+            self.assertEqual(muos.frontend_env(), {})
+
+
 class RetroarchCfgTests(unittest.TestCase):
     def test_every_platform_resolves_a_retroarch_cfg(self) -> None:
         # A detected platform without cfg candidates once made the lookup raise instead of
