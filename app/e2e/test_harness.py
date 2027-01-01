@@ -314,3 +314,23 @@ def test_forwards_are_added_again_once_the_transport_is_back():
     adb.on_transport_restored[0]()
 
     assert adb.calls == [("forward", "tcp:18080", "tcp:8080")] * 2
+
+
+def test_logcat_is_read_again_when_the_connection_drops_halfway(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.device.time.sleep", lambda _seconds: None)
+    adb = ScriptedAdb(
+        [
+            (255, "I first line\nI cut o", ""),
+            (0, "I first line\nI pair result=true\nraop-logcat-end\n", ""),
+        ]
+    )
+
+    assert AndroidDevice(adb).logcat() == "I first line\nI pair result=true\n"
+
+
+def test_logcat_never_returns_a_log_that_stays_cut_off(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.device.time.sleep", lambda _seconds: None)
+    adb = ScriptedAdb([(255, "I cut o", "")] * 5)
+
+    with pytest.raises(AdbError):
+        AndroidDevice(adb).logcat()

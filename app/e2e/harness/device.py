@@ -10,6 +10,7 @@ from app.e2e.harness.adb import Adb, AdbError
 NOTIFICATION_RECORD = re.compile(r"NotificationRecord\(")
 NOTIFICATION_TITLE = re.compile(r"android\.title=\S+ \((.*)\)")
 NOTIFICATION_TEXT = re.compile(r"android\.text=\S+ \((.*)\)")
+LOGCAT_END = "raop-logcat-end\n"
 
 
 def _b64(content: str) -> str:
@@ -213,8 +214,16 @@ class AndroidDevice:
     def clear_logcat(self) -> None:
         self.adb.run("logcat", "-c", check=False)
 
-    def logcat(self) -> str:
-        return self.adb.run("logcat", "-d", "-b", "main,system,crash", check=False, timeout=60).stdout
+    def logcat(self, attempts: int = 5) -> str:
+        """Wireless debugging can drop the connection halfway through, so the log only counts once
+        its end marker arrived. A cut-off log would look like the app never logged the rest."""
+        command = "logcat -d -b main,system,crash && echo %s" % LOGCAT_END.strip()
+        for _ in range(attempts):
+            log = self.adb.shell(command, check=False, timeout=60).stdout
+            if log.endswith(LOGCAT_END):
+                return log.removesuffix(LOGCAT_END)
+            time.sleep(2.0)
+        raise AdbError("logcat was cut off %d times in a row" % attempts)
 
     def screenshot(self) -> bytes:
         return self.adb.output_bytes("exec-out", "screencap", "-p")
