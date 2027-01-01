@@ -9,21 +9,32 @@ APP_DIR="${DIST_DIR}/app"
 LIB_DIR="${DIST_DIR}/lib"
 PYGAME_DIR="${DIST_DIR}/pygame"
 PYGAME_LIBS_DIR="${DIST_DIR}/pygame.libs"
+PYGAME_CE_DIR="${DIST_DIR}/pygame-ce"
 MUXAPP_PATH="${SCRIPT_DIR}/dist/RAOfflineProxy-muOS-v${VERSION}.muxapp"
+
+if [ ! -d "${SCRIPT_DIR}/vendor/pygame" ] || [ ! -d "${SCRIPT_DIR}/vendor/pygame-ce" ]; then
+  echo "Missing vendored pygame. Run linux/muos/fetch_vendor.sh before building." >&2
+  exit 1
+fi
 
 # Build the aarch64 libraproxy_rchash.so (rcheevos rc_hash + libchdr) used for
 # ROM/disc hashing on-device.
 TARGET="aarch64-linux-gnu.2.17" OUT_DIR="${SCRIPT_DIR}/native" \
   "${LINUX_DIR}/build_rchash.sh"
 
+"${ZIG_BIN:-/opt/homebrew/bin/zig}" cc -target aarch64-linux-gnu.2.17 -shared -fPIC -O2 -s \
+  -o "${SCRIPT_DIR}/native/libraoffline_sdlversion.so" "${SCRIPT_DIR}/sdl_version_shim.c" -ldl
+
 rm -rf "${DIST_DIR}"
-mkdir -p "${APP_DIR}" "${LIB_DIR}" "${PYGAME_DIR}" "${PYGAME_LIBS_DIR}" "${DIST_DIR}/data"
+mkdir -p "${APP_DIR}" "${LIB_DIR}" "${PYGAME_DIR}" "${PYGAME_LIBS_DIR}" "${PYGAME_CE_DIR}" "${DIST_DIR}/data"
 
 cp -r "${LINUX_DIR}/raofflineproxy" "${APP_DIR}/raofflineproxy"
 cp "${LINUX_DIR}/../docs/public/logo-320.png" "${APP_DIR}/raofflineproxy/logo-320.png"
 cp "${SCRIPT_DIR}/native/libraproxy_rchash.so" "${LIB_DIR}/libraproxy_rchash.so"
+cp "${SCRIPT_DIR}/native/libraoffline_sdlversion.so" "${LIB_DIR}/libraoffline_sdlversion.so"
 cp -R "${SCRIPT_DIR}/vendor/pygame/." "${PYGAME_DIR}/"
 cp -R "${SCRIPT_DIR}/vendor/pygame.libs/." "${PYGAME_LIBS_DIR}/"
+cp -R "${SCRIPT_DIR}/vendor/pygame-ce/." "${PYGAME_CE_DIR}/"
 cp "${SCRIPT_DIR}/launch.sh" "${DIST_DIR}/launch.sh"
 cp "${SCRIPT_DIR}/mux_launch.sh" "${DIST_DIR}/mux_launch.sh"
 cp "${SCRIPT_DIR}/mux_lang.ini" "${DIST_DIR}/mux_lang.ini"

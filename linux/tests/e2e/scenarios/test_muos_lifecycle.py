@@ -39,10 +39,11 @@ class TestInstall:
         assert muos.container.is_executable(base + "/launch.sh")
 
     def test_launcher_uses_usr_bin_python(self, installed):
-        """muOS's launch.sh calls /usr/bin/python, not python3."""
+        """muOS's own name for it up to 2606; python3 is only the fallback for 2612."""
         assert installed.container.exists("/usr/bin/python")
-        launcher = installed.container.read_file(installed.device.bin_path)
-        assert "/usr/bin/python " in launcher or "/usr/bin/python -m" in launcher
+        installed.cli.run("service-status", check=True)
+        log = installed.container.read_file(installed.device.config_dir + "/launch.log")
+        assert "PYTHON=/usr/bin/python\n" in log
 
     def test_config_dir_is_the_bundled_data_dir(self, installed):
         result = installed.cli.run("service-status", check=True)

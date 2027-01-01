@@ -20,9 +20,9 @@ Requires Docker with binfmt for the target arch. On a fresh Linux host:
 docker run --privileged --rm tonistiigi/binfmt --install arm64,arm
 ```
 
-Seven devices are wired up: `knulli`, `rocknix`, `muos`, `darkos` (aarch64) and
+Eight devices are wired up: `knulli`, `rocknix`, `muos`, `muos2612`, `darkos` (aarch64) and
 `onion`, `spruce`, `allium` (armv7). The armv7 three are fully emulated and take
-roughly 5-6 minutes each; the aarch64 four take about 2.
+roughly 5-6 minutes each; the aarch64 ones take about 2.
 
 `darkos` is the one target whose container boots a real init: the proxy is a
 systemd unit there, so the image runs `/sbin/init` under `--privileged` with a
@@ -142,6 +142,7 @@ the `usage_report_url` config key, like `upstream_host`.
 | knulli | aarch64 | self-extracting `.sh` | 19 |
 | rocknix | aarch64 | self-extracting `.sh` | 20 |
 | muos | aarch64 | `.muxapp` zip | 26 |
+| muos2612 | aarch64 | `.muxapp` zip | 10 |
 | onion | armv7 | SD-card zip | 21 |
 | spruce | armv7 | SD-card zip | 23 |
 | allium | armv7 | SD-card zip | 21 |
@@ -162,6 +163,12 @@ both `init/raofflineproxy.sh` and the `advanced/user_init` flag; the
 `retroarch.cheevos.cfg` appendconfig being patched *and* cleared on stop, including
 when the saved patch state is gone or the file only appeared after the patch ran
 (issue #132); and theme icons actually being removed by the uninstaller (see below).
+
+**muOS 2612** — the same bundle on the newer firmware (selecting `muos` runs it
+too): Python 3.15 without a plain `python`, the menu really opening through
+`mux_launch.sh` with the system SDL2 instead of the bundled one, a failed menu
+bringing the frontend back exactly once with its own library path, and autostart in
+`hook/startup/`.
 
 **Miyoo family** (`_miyoo_common.py`, subclassed per device) — the bundled armv7
 CPython 3.9 being the interpreter `resolve_python_bin` actually selects rather

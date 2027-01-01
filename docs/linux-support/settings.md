@@ -38,13 +38,19 @@ That startup script calls the app's headless launcher:
 
 muOS autostart is available from the app menu.
 
-If you enable it, RAOfflineProxy installs a startup script under the muOS init directory:
+If you enable it, RAOfflineProxy installs a startup script under the muOS startup hook directory:
+
+```text
+/run/muos/storage/hook/startup/raofflineproxy.sh
+```
+
+muOS 2606 and older use the init directory instead:
 
 ```text
 /run/muos/storage/init/raofflineproxy.sh
 ```
 
-It also enables muOS user init so that script runs on boot:
+It also enables muOS user hook scripts (called user init in 2606 and older) so that script runs on boot:
 
 ```text
 /opt/muos/config/settings/advanced/user_init

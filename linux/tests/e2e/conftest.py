@@ -341,6 +341,9 @@ muos_image = _image_fixture("muos")
 muos_installer = _installer_fixture("muos")
 muos = _session_fixture("muos", "muos_image", "muos_installer")
 
+muos2612_image = _image_fixture("muos2612")
+muos2612 = _session_fixture("muos2612", "muos2612_image", "muos_installer")
+
 onion_image = _image_fixture("onion")
 onion_installer = _installer_fixture("onion")
 onion = _session_fixture("onion", "onion_image", "onion_installer")

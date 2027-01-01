@@ -9,18 +9,23 @@
 - `launch.sh`: starts the bundled app with the muOS runtime environment
 - `mux_launch.sh`: muOS Applications entrypoint
 - `mux_lang.ini`: muOS app metadata
-- `fetch_vendor.sh`: downloads the `vendor/` directory (pygame 2.6.1 for Python 3.11 + 3.12)
+- `fetch_vendor.sh`: downloads the `vendor/` directory (pygame 2.6.1 for Python 3.11 + 3.12, pygame-ce 2.5.9 for Python 3.15)
 - `vendor/pygame` and `vendor/pygame.libs`: bundled `pygame` runtime (multi-version; supports Python 3.11 and 3.12)
+- `vendor/pygame-ce`: bundled `pygame-ce` runtime for Python 3.15 (muOS 2612), since `pygame` has no 3.15 wheels
 - `native/libraproxy_rchash.so` (build output): bundled to `lib/libraproxy_rchash.so` in the payload
 
 ## Runtime Assumptions
 
-- muOS uses stock `/usr/bin/python`
+- muOS uses stock `/usr/bin/python`, or `/usr/bin/python3` on 2612, which has no plain `python`
+- the bundled SDL2 has no driver for these screens, so the menu needs muOS's own `libSDL2-2.0.so.0` preloaded:
+  the stage overlay does that up to 2606, `launch.sh` on 2612
+- 2612 keeps its shared libraries in `/run/libpack-lib`, reachable only through the `LD_LIBRARY_PATH` muOS sets;
+  `launch.sh` extends that path and the frontend gets the original back
 - the active RetroArch config is `/opt/muos/share/info/config/retroarch.cfg`
 - muOS RetroArch also uses `/opt/muos/share/info/config/retroarch.cheevos.cfg` via `--appendconfig`
 - app payload lives under `/run/muos/storage/application/RAOfflineProxy`
 - visible Applications entries live under `/opt/muos/share/application`
-- autostart/init scripts live under `/run/muos/storage/init`
+- autostart scripts live under `/run/muos/storage/hook/startup` (2612) or `/run/muos/storage/init` (up to 2606)
 
 ## Updates
 

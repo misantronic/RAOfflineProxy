@@ -99,7 +99,7 @@ RAOfflineProxy patches the emulator configs it needs in order to redirect RetroA
 
 > muOS support is currently in alpha.
 >
-> Compatible with [MustardOS 2601.1 Funky Jacaranda](https://muos.dev/release/current/2601_1).
+> Compatible with [MustardOS 2601.1 Funky Jacaranda](https://muos.dev/release/archive/2601_1) up to [2612 Supernova](https://muos.dev/release/current/2612). 2612 needs a RAOfflineProxy version newer than 3.3.0-alpha1.
 
 1. Download the latest `RAOfflineProxy-muOS-*.muxapp` from [GitHub Releases](https://github.com/misantronic/RAOfflineProxy/releases)
 2. Copy the `.muxapp` into your muOS `ARCHIVE` folder on the SD card
