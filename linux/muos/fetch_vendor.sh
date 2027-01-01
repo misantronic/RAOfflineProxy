@@ -63,9 +63,11 @@ pip3 download "pygame-ce==${PYGAME_CE_VERSION}" \
     -q
 unzip -q "${TMP_DIR}/pygame_ce-${PYGAME_CE_VERSION}-cp${PYGAME_CE_PYTHON_VERSION}-"*aarch64.whl \
     "pygame/*" "pygame_ce.libs/*" -d "${TMP_DIR}/extracted_ce"
-rm -rf "${TMP_DIR}/extracted_ce/pygame/docs" \
-    "${TMP_DIR}/extracted_ce/pygame/examples" \
-    "${TMP_DIR}/extracted_ce/pygame/tests"
+
+# Over a third of pygame's packed size, and the app uses none of it.
+for EXTRACTED in "${TMP_DIR}/extracted_311" "${TMP_DIR}/extracted_ce"; do
+    rm -rf "${EXTRACTED}/pygame/docs" "${EXTRACTED}/pygame/examples" "${EXTRACTED}/pygame/tests"
+done
 
 echo "Assembling vendor directory..."
 
