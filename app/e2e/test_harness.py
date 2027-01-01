@@ -119,6 +119,33 @@ ANR_DUMP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 """
 
 
+class ScrollingListAdb(FakeAdb):
+    """Shows a settings row below the list's bottom edge until the list is scrolled."""
+
+    def __init__(self) -> None:
+        super().__init__({})
+
+    def shell(self, command: str, check: bool = True, timeout: float = 120, stdin=None):
+        scrolled = any(done.startswith("input swipe") for done in self.commands)
+        row = "[191,781][654,852]" if scrolled else "[191,1051][654,1017]"
+        self.outputs = {
+            "cat": '<hierarchy rotation="1"><node bounds="[0,0][2400,1080]">'
+            '<node text="Wireless debugging" bounds="%s" /></node></hierarchy>' % row
+        }
+        return super().shell(command, check, timeout, stdin)
+
+
+def test_ui_scrolls_a_row_below_the_list_into_view_before_it_is_tapped(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.ui.time.sleep", lambda _seconds: None)
+    adb = ScrollingListAdb()
+    ui = Ui(adb, "com.raofflineproxy")
+
+    ui.tap(ui.wait_until_still("text", "Wireless debugging"))
+
+    inputs = [command for command in adb.commands if command.startswith("input")]
+    assert inputs == ["input swipe 1200 810 1200 540 1000", "input tap 422 816"]
+
+
 def test_ui_dismisses_an_anr_dialog_with_wait():
     adb = FakeAdb({"uiautomator dump": "UI hierchary dumped to: /sdcard/x.xml", "cat ": ANR_DUMP})
     ui = Ui(adb, "com.raofflineproxy")
@@ -287,3 +314,23 @@ def test_forwards_are_added_again_once_the_transport_is_back():
     adb.on_transport_restored[0]()
 
     assert adb.calls == [("forward", "tcp:18080", "tcp:8080")] * 2
+
+
+def test_logcat_is_read_again_when_the_connection_drops_halfway(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.device.time.sleep", lambda _seconds: None)
+    adb = ScriptedAdb(
+        [
+            (255, "I first line\nI cut o", ""),
+            (0, "I first line\nI pair result=true\nraop-logcat-end\n", ""),
+        ]
+    )
+
+    assert AndroidDevice(adb).logcat() == "I first line\nI pair result=true\n"
+
+
+def test_logcat_never_returns_a_log_that_stays_cut_off(monkeypatch):
+    monkeypatch.setattr("app.e2e.harness.device.time.sleep", lambda _seconds: None)
+    adb = ScriptedAdb([(255, "I cut o", "")] * 5)
+
+    with pytest.raises(AdbError):
+        AndroidDevice(adb).logcat()
