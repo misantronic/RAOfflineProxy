@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import subprocess
@@ -18,9 +19,17 @@ USER_INIT_CONFIG = Path("/opt/muos/config/settings/advanced/user_init")
 STARTUP_SCRIPT = INIT_DIR / "raofflineproxy.sh"
 HOOK_STARTUP_SCRIPT = HOOK_STARTUP_DIR / "raofflineproxy.sh"
 SYSTEM_LIBRARY_PATH_ENV = "RAOFFLINEPROXY_SYSTEM_LD_LIBRARY_PATH"
+# A file that tells launch.sh the menu has already brought the muOS frontend back.
+FRONTEND_MARKER_ENV = "RAOFFLINEPROXY_FRONTEND_MARKER"
 # What launch.sh sets for this app alone. Every game and app opened later inherits the
 # frontend's environment, and PYTHONSAFEPATH alone breaks Python apps such as PortMaster.
-APP_ONLY_ENV = ("LD_PRELOAD", "PYTHONPATH", "PYTHONSAFEPATH", "MALLOC_ARENA_MAX")
+APP_ONLY_ENV = (
+    "LD_PRELOAD",
+    "PYTHONPATH",
+    "PYTHONSAFEPATH",
+    "MALLOC_ARENA_MAX",
+    FRONTEND_MARKER_ENV,
+)
 ROMS_ROOT = Path("/mnt/mmc/ROMS")
 LAUNCHER = APP_DIR / "launch.sh"
 HISTORY_DIR = Path("/run/muos/storage/info/history")
@@ -176,6 +185,10 @@ class MuosPlatform(Platform):
             stderr=subprocess.DEVNULL,
             env=frontend_env(),
         )
+        marker = os.environ.get(FRONTEND_MARKER_ENV)
+        if marker:
+            with contextlib.suppress(OSError):
+                Path(marker).touch()
 
     def alternate_rom_root(self) -> Path | None:
         return SDCARD_ROMS_ROOT

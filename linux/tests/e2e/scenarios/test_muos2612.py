@@ -37,7 +37,9 @@ def open_menu(session, env: str = "", seconds: int = 15):
 
 
 def frontend_starts(session) -> list[str]:
-    return session.container.exec("cat %s 2>/dev/null" % FRONTEND_LOG).stdout.splitlines()
+    """The frontend starts detached, so wait for the first start and for a wrong second one."""
+    wait = "for _ in $(seq 20); do [ -s %s ] && break; sleep 0.5; done; sleep 2; cat %s 2>/dev/null"
+    return session.container.exec(wait % (FRONTEND_LOG, FRONTEND_LOG)).stdout.splitlines()
 
 
 class TestMenu:
@@ -118,5 +120,4 @@ class TestUninstall:
             % (LIBPACK_DIR, installed.device.uninstall_path),
             check=True,
         )
-        installed.container.exec("sleep 1")
         assert frontend_starts(installed) == [CLEAN_FRONTEND_START]

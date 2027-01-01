@@ -98,10 +98,28 @@ class MuosFirmwareTests(unittest.TestCase):
             "PYTHONPATH": "/app",
             "PYTHONSAFEPATH": "1",
             "MALLOC_ARENA_MAX": "2",
+            muos.FRONTEND_MARKER_ENV: "/app/data/frontend-restarted",
             muos.SYSTEM_LIBRARY_PATH_ENV: "/run/libpack-lib",
         }
         with patch.dict("os.environ", menu_env, clear=True):
             self.assertEqual(muos.frontend_env(), {"LD_LIBRARY_PATH": "/run/libpack-lib"})
+
+    def test_restarting_the_frontend_leaves_the_marker_for_launch_sh(self) -> None:
+        marker = self.hook_dir.parent.parent / "frontend-restarted"
+        with (
+            patch.dict("os.environ", {muos.FRONTEND_MARKER_ENV: str(marker)}),
+            patch.object(muos.subprocess, "Popen", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            muos.PLATFORM.restart_frontend()
+        self.assertFalse(marker.exists())
+
+        with (
+            patch.dict("os.environ", {muos.FRONTEND_MARKER_ENV: str(marker)}),
+            patch.object(muos.subprocess, "Popen"),
+        ):
+            muos.PLATFORM.restart_frontend()
+        self.assertTrue(marker.exists())
 
     def test_frontend_gets_no_library_path_where_the_system_had_none(self) -> None:
         menu_env = {"LD_LIBRARY_PATH": "/app/pygame.libs", muos.SYSTEM_LIBRARY_PATH_ENV: ""}

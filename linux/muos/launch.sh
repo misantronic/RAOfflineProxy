@@ -11,6 +11,7 @@ LOG_FILE="${DATA_DIR}/launch.log"
 PYTHON_STDOUT_FILE="${DATA_DIR}/python-stdout.log"
 PYTHON_STDERR_FILE="${DATA_DIR}/python-stderr.log"
 FRONTEND_SCRIPT="/opt/muos/script/mux/frontend.sh"
+FRONTEND_MARKER="${DATA_DIR}/frontend-restarted"
 
 # muOS 2612 ships python3 only, without the plain python name.
 PYTHON="/usr/bin/python"
@@ -39,11 +40,10 @@ _python_tag() {
 # closes, but a menu that never got that far would leave a black screen that only
 # a reboot fixes.
 _restore_frontend() {
-    # A menu that failed later on may have started it a moment ago.
-    sleep 1
-    pgrep -f "^/bin/sh ${FRONTEND_SCRIPT}( |\$)" >/dev/null 2>&1 && return 0
+    # A menu that failed later on has already started it.
+    [ ! -e "$FRONTEND_MARKER" ] || return 0
     printf '%s\n' "menu failed, restarting the muOS frontend" >>"$LOG_FILE"
-    unset LD_PRELOAD PYTHONPATH PYTHONSAFEPATH MALLOC_ARENA_MAX
+    unset LD_PRELOAD PYTHONPATH PYTHONSAFEPATH MALLOC_ARENA_MAX RAOFFLINEPROXY_FRONTEND_MARKER
     LD_LIBRARY_PATH="$RAOFFLINEPROXY_SYSTEM_LD_LIBRARY_PATH" \
         setsid -f "$FRONTEND_SCRIPT" appmenu </dev/null >/dev/null 2>&1
 }
@@ -53,6 +53,8 @@ _restore_frontend() {
 # no overlay anymore.
 _run_menu() {
     STATUS=0
+    rm -f "$FRONTEND_MARKER"
+    export RAOFFLINEPROXY_FRONTEND_MARKER="$FRONTEND_MARKER"
     LD_PRELOAD="${SDL_VERSION_SHIM:+$SDL_VERSION_SHIM }${LD_PRELOAD:-libSDL2-2.0.so.0}" \
         "$PYTHON" -m raofflineproxy.main "$@" >>"$PYTHON_STDOUT_FILE" 2>>"$PYTHON_STDERR_FILE" || STATUS=$?
     if [ "$STATUS" -ne 0 ]; then

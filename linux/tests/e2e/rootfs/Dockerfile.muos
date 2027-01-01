@@ -55,7 +55,7 @@ RUN if [ "$FIRMWARE" = 2612 ]; then \
         && rmdir /run/muos/storage/init \
         && printf '#!/bin/sh\nSETUP_APP() { :; }\nFRONTEND() { :; }\n' \
            > /opt/muos/script/var/func.sh \
-        && printf '#!/bin/sh\nprintf "%%s|%%s|%%s\\n" "$1" "${LD_LIBRARY_PATH-}" "${LD_PRELOAD-}${PYTHONPATH-}${PYTHONSAFEPATH-}${MALLOC_ARENA_MAX-}" >>/tmp/frontend.log\nsleep 3\n' \
+        && printf '#!/bin/sh\nprintf "%%s|%%s|%%s\\n" "$1" "${LD_LIBRARY_PATH-}" "${LD_PRELOAD-}${PYTHONPATH-}${PYTHONSAFEPATH-}${MALLOC_ARENA_MAX-}" >>/tmp/frontend.log\n' \
            > /opt/muos/script/mux/frontend.sh; \
     fi
 
